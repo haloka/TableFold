@@ -1,6 +1,14 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import wails from "@wailsio/runtime/plugins/vite";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const hasWailsEventBindings =
+  fs.existsSync(path.join(__dirname, "bindings/github.com/wailsapp/wails/v3/internal/eventcreate.ts")) ||
+  fs.existsSync(path.join(__dirname, "bindings/github.com/wailsapp/wails/v3/internal/eventcreate.js"));
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -26,5 +34,5 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), wails("./bindings")],
+  plugins: [react(), ...(hasWailsEventBindings ? [wails("./bindings")] : [])],
 });
