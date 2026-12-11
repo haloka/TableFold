@@ -246,8 +246,8 @@ export function MongoPipelineStudio({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: 1, minHeight: 0 }}>
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, overflow: 'auto', padding: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 10, flex: 1, minHeight: 0 }}>
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, overflow: 'auto', padding: 10, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontWeight: 600, fontSize: 12.5 }}>{t('mongo.stageListHeader')}</span>
             <button type="button" className="btn sm" onClick={addStage}>
@@ -371,7 +371,7 @@ export function MongoPipelineStudio({
           )}
         </div>
 
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0, padding: 10 }}>
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0, padding: 10, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontWeight: 600, fontSize: 12.5 }}>
               {t('mongo.stagePreviewTitle', { index: selectedIdx + 1, op: stages[selectedIdx]?.op ?? '' })}

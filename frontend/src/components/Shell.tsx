@@ -25,6 +25,7 @@ interface TopBarProps {
   db: string;
   connections: ConnectionInfo[];
   theme: 'dark' | 'light';
+  uiZoom?: number;
   activeDocKind: Doc['kind'];
   ruleConfiguredDbs?: ReadonlySet<string>;
   demoMode: boolean;
@@ -35,17 +36,20 @@ interface TopBarProps {
   onManageConnections: () => void;
   onQuickOpen: () => void;
   onToggleTheme: () => void;
+  onSetZoom?: (pct: number) => void;
   onHistory: () => void;
   onInternals?: () => void;
 }
 
+const ZOOM_PRESETS = [80, 90, 100, 110, 115, 125, 135, 150] as const;
+
 export function TopBar(p: TopBarProps) {
   const { preference, systemLocale, setPreference, t } = useI18n();
-  const [menu, setMenu] = useState<{ which: 'conn' | 'db' | 'lang'; anchor: HTMLElement; x: number; y: number; items: MenuItem[] } | null>(
+  const [menu, setMenu] = useState<{ which: 'conn' | 'db' | 'lang' | 'zoom'; anchor: HTMLElement; x: number; y: number; items: MenuItem[] } | null>(
     null
   );
   // Clicking the same button again closes its menu instead of re-opening it.
-  const openMenu = (which: 'conn' | 'db' | 'lang', e: ReactMouseEvent, items: MenuItem[]) => {
+  const openMenu = (which: 'conn' | 'db' | 'lang' | 'zoom', e: ReactMouseEvent, items: MenuItem[]) => {
     if (menu?.which === which) return setMenu(null);
     const anchor = e.currentTarget as HTMLElement;
     const r = anchor.getBoundingClientRect();
@@ -129,6 +133,32 @@ export function TopBar(p: TopBarProps) {
     openMenu('lang', e, items);
   };
 
+  const curZoom = p.uiZoom ?? 100;
+  const zoomMenu = (e: ReactMouseEvent) => {
+    const onSetZoom = p.onSetZoom;
+    if (!onSetZoom) return;
+    const step = (dir: 1 | -1) => {
+      if (dir > 0) return ZOOM_PRESETS.find((z) => z > curZoom) ?? ZOOM_PRESETS[ZOOM_PRESETS.length - 1];
+      for (let i = ZOOM_PRESETS.length - 1; i >= 0; i--) {
+        if (ZOOM_PRESETS[i] < curZoom) return ZOOM_PRESETS[i];
+      }
+      return ZOOM_PRESETS[0];
+    };
+    const items: MenuItem[] = [
+      { heading: t('shell.zoomMenuLabel') },
+      { label: t('shell.zoomInItem'), kbd: 'Ctrl+=', disabled: curZoom >= 150, onSelect: () => onSetZoom(step(1)) },
+      { label: t('shell.zoomOutItem'), kbd: 'Ctrl+-', disabled: curZoom <= 80, onSelect: () => onSetZoom(step(-1)) },
+      { label: t('shell.zoomResetItem'), kbd: 'Ctrl+0', disabled: curZoom === 100, onSelect: () => onSetZoom(100) },
+      { separator: true },
+      ...ZOOM_PRESETS.map((z) => ({
+        label: `${z === curZoom ? '● ' : ''}${z}%`,
+        hint: z === 100 ? t('shell.zoomDefaultHint') : undefined,
+        onSelect: () => onSetZoom(z),
+      })),
+    ];
+    openMenu('zoom', e, items);
+  };
+
   const dialectLabel =
     p.conn.dialect === 'postgres'
       ? 'PG'
@@ -159,7 +189,7 @@ export function TopBar(p: TopBarProps) {
         title={t('shell.switchConnTitle')}
       >
         <span className="env-label">{p.conn.env}</span>
-        <span className="mono" style={{ fontSize: 12.5 }}>
+        <span className="topbar-label mono" style={{ fontSize: 12.5 }}>
           {p.conn.name}
         </span>
         <Icon name="chevronDown" size={14} />
@@ -176,19 +206,19 @@ export function TopBar(p: TopBarProps) {
         title={dbHint}
       >
         <Icon name="database" size={15} style={{ color: 'var(--muted)' }} />
-        <span className="mono" style={{ fontSize: 12.5 }}>
+        <span className="topbar-label mono" style={{ fontSize: 12.5 }}>
           {p.db || t('shell.noDbSelected')}
         </span>
         <Icon name="chevronDown" size={14} />
       </button>
       <button className="search-btn" onClick={p.onQuickOpen}>
         <Icon name="search" size={15} />
-        <span style={{ flex: 1 }}>
+        <span className="topbar-label" style={{ flex: 1 }}>
           {p.conn.dialect === 'redis' ? t('shell.quickOpenPlaceholderRedis') : t('shell.quickOpenPlaceholder')}
         </span>
         <kbd>Ctrl P</kbd>
       </button>
-      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
         {p.demoMode && (
           <button className="btn sm" onClick={p.onManageConnections} title={t('shell.connectRealDbTitle')}>
             <Icon name="plus" size={13} />
@@ -200,6 +230,17 @@ export function TopBar(p: TopBarProps) {
             <Icon name="lock" size={13} />
             {t('shell.readOnlyChip')}
           </span>
+        )}
+        {p.onSetZoom && (
+          <button
+            className={`zoom-btn mono${curZoom !== 100 ? ' active' : ''}`}
+            aria-label={t('shell.zoomMenuLabel')}
+            aria-expanded={menu?.which === 'zoom'}
+            title={t('shell.zoomBtnTitle', { pct: curZoom })}
+            onClick={zoomMenu}
+          >
+            {curZoom}%
+          </button>
         )}
         <button className="icon-btn" aria-label={t('shell.queryHistory')} title={t('shell.queryHistory')} onClick={p.onHistory}>
           <Icon name="clock" size={16} />
@@ -769,11 +810,11 @@ export function StatusBar({
         <span className="env-dot" />
         {conn.env} · {conn.name}
       </span>
-      <span>{conn.serverVersion || conn.dialect.toUpperCase()}</span>
-      <span>{db}</span>
+      <span className="sb-trunc sb-optional-sm">{conn.serverVersion || conn.dialect.toUpperCase()}</span>
+      <span className="sb-trunc">{db}</span>
       {conn.readOnly && <span>{t('shell.statusReadOnly')}</span>}
       {conn.dialect !== 'redis' && conn.dialect !== 'mongodb' && (
-        <span>{txMode === 'auto' ? t('shell.txAutoCommit') : t('shell.txManualCommit')}</span>
+        <span className="sb-optional-sm">{txMode === 'auto' ? t('shell.txAutoCommit') : t('shell.txManualCommit')}</span>
       )}
       {demoMode && (
         <span className="demo" title={t('shell.demoModeTitle')}>
@@ -788,7 +829,7 @@ export function StatusBar({
         </span>
       )}
       {stats && stats.cells > 1 && (
-        <span className="agg">
+        <span className="agg sb-trunc">
           {t('shell.selectedCells', { cells: stats.cells.toLocaleString(locale) })}
           {stats.numeric > 0 &&
             t('shell.selectedAgg', {
@@ -798,9 +839,9 @@ export function StatusBar({
             })}
         </span>
       )}
-      {lastRun && <span>{lastRun}</span>}
-      <span>UTF-8</span>
-      {conn.dialect !== 'redis' && <span title={t('shell.ssmsKeysTitle')}>{t('shell.ssmsKeys')}</span>}
+      {lastRun && <span className="sb-trunc">{lastRun}</span>}
+      <span className="sb-optional">UTF-8</span>
+      {conn.dialect !== 'redis' && <span className="sb-optional" title={t('shell.ssmsKeysTitle')}>{t('shell.ssmsKeys')}</span>}
       <button
         className={`job-pill ${runningJobs > 0 ? 'active' : ''}`}
         aria-expanded={jobsOpen}

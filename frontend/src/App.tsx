@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { Window as WailsWindow } from '@wailsio/runtime';
 import { TopBar, ActivityRail, DocTabs, StatusBar, type SidePanel } from './components/Shell';
 import { ObjectExplorer, type RevealRequest, type TableRef } from './components/ObjectExplorer';
 import { SqlEditor, type CursorInfo, type SqlEditorHandle } from './components/SqlEditor';
@@ -156,6 +157,31 @@ function initialDocs(): Doc[] {
 
 const EMPTY_RUN: QueryRunState = { running: false, outcome: null, view: { kind: 'result', index: 0 }, pending: {}, pendingDeletes: {}, pendingUndo: {} };
 
+const UI_ZOOM_STEPS = [80, 90, 100, 110, 115, 125, 135, 150] as const;
+
+function normalizeUiZoom(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return 100;
+  return Math.max(80, Math.min(150, Math.round(n)));
+}
+
+function stepUiZoom(cur: number, dir: 1 | -1): number {
+  if (dir > 0) {
+    const next = UI_ZOOM_STEPS.find((s) => s > cur);
+    return next ?? UI_ZOOM_STEPS[UI_ZOOM_STEPS.length - 1];
+  }
+  for (let i = UI_ZOOM_STEPS.length - 1; i >= 0; i--) {
+    if (UI_ZOOM_STEPS[i] < cur) return UI_ZOOM_STEPS[i];
+  }
+  return UI_ZOOM_STEPS[0];
+}
+
+function applyZoomToRuntime(pct: number) {
+  if (isWailsRuntime()) {
+    void WailsWindow.SetZoom(pct / 100).catch(() => {});
+  }
+}
+
 function copyText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
   fallbackCopy(text);
@@ -303,6 +329,15 @@ export default function App() {
   const [side, setSide] = useState<SidePanel | null>(layout0.side);
   const [sideWidth, setSideWidth] = useState(layout0.sideWidth);
   const [editorHeight, setEditorHeight] = useState(layout0.editorHeight);
+  const [uiZoom, setUiZoomState] = useState<number>(() => normalizeUiZoom(load('tf.uiZoom', 100)));
+  const [desktopRuntime, setDesktopRuntime] = useState<boolean>(() => isWailsRuntime());
+  const uiZoomRef = useRef(uiZoom);
+  uiZoomRef.current = uiZoom;
+  const lastWheelZoomAtRef = useRef(0);
+  const [viewportWidth, setViewportWidth] = useState<number>(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
+  const [workspaceHeight, setWorkspaceHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? Math.max(320, window.innerHeight - 105) : 640
+  );
   const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selectedChars: 0, statement: null, statementCount: 0 });
   const [selStats, setSelStats] = useState<SelectionStats | null>(null);
   const [quick, setQuick] = useState<string | null>(null);
@@ -491,6 +526,10 @@ export default function App() {
     void refreshConnections();
     void fetchAppInfo().then((info) => {
       setOsLocaleFallback(info.osLocale ?? null, info.mode === 'desktop');
+      if (info.mode === 'desktop') {
+        setDesktopRuntime(true);
+        applyZoomToRuntime(uiZoomRef.current);
+      }
     });
   }, [refreshConnections]);
 
@@ -881,6 +920,34 @@ export default function App() {
   useEffect(() => save('tf.history', history.slice(0, 200)), [history]);
   useEffect(() => save('tf.recent', recent.slice(0, 20)), [recent]);
   useEffect(() => save('tf.layout', { side, sideWidth, editorHeight }), [side, sideWidth, editorHeight]);
+  useEffect(() => {
+    save('tf.uiZoom', uiZoom);
+    applyZoomToRuntime(uiZoom);
+  }, [uiZoom]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setViewportWidth(window.innerWidth);
+      if (!workspaceRef.current || workspaceRef.current.clientHeight <= 0) {
+        setWorkspaceHeight(Math.max(320, window.innerHeight - 105));
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    const el = workspaceRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const h = el.clientHeight;
+      if (h > 0) setWorkspaceHeight(h);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isQuery]);
 
   useEffect(() => {
     if (!toast) return;
@@ -896,6 +963,32 @@ export default function App() {
   // ---------- helpers ----------
 
   const notify = (text: string) => setToast(text);
+
+  const setUiZoom = useCallback(
+    (pct: number, showToast = false) => {
+      const next = normalizeUiZoom(pct);
+      setUiZoomState(next);
+      if (showToast) {
+        setToast(t('app.zoomToast', { pct: next }));
+      }
+    },
+    [t]
+  );
+
+  const zoomIn = useCallback(() => {
+    setUiZoom(stepUiZoom(uiZoomRef.current, 1), true);
+  }, [setUiZoom]);
+
+  const zoomOut = useCallback(() => {
+    setUiZoom(stepUiZoom(uiZoomRef.current, -1), true);
+  }, [setUiZoom]);
+
+  const zoomReset = useCallback(() => {
+    setUiZoom(100, true);
+  }, [setUiZoom]);
+
+  const zoomActionsRef = useRef({ zoomIn, zoomOut, zoomReset });
+  zoomActionsRef.current = { zoomIn, zoomOut, zoomReset };
 
   const patchRun = useCallback((docId: string, fn: (r: QueryRunState) => QueryRunState) => {
     setRuns((all) => ({ ...all, [docId]: fn(all[docId] ?? EMPTY_RUN) }));
@@ -2980,25 +3073,82 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isWailsRuntime() && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+          e.preventDefault();
+          e.stopPropagation();
+          zoomActionsRef.current.zoomIn();
+          return;
+        }
+        if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+          e.preventDefault();
+          e.stopPropagation();
+          zoomActionsRef.current.zoomOut();
+          return;
+        }
+        if (e.key === '0' || e.code === 'Numpad0') {
+          e.preventDefault();
+          e.stopPropagation();
+          zoomActionsRef.current.zoomReset();
+          return;
+        }
+      }
       if (keys.current(e)) {
         e.preventDefault();
         e.stopPropagation();
       }
     };
+    const onWheel = (e: WheelEvent) => {
+      if (!isWailsRuntime() || !(e.ctrlKey || e.metaKey) || e.altKey || e.deltaY === 0) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastWheelZoomAtRef.current < 120) return;
+      lastWheelZoomAtRef.current = now;
+      if (e.deltaY < 0) zoomActionsRef.current.zoomIn();
+      else zoomActionsRef.current.zoomOut();
+    };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('wheel', onWheel, true);
+    };
   }, []);
 
   // ---------- splitters ----------
+
+  const routingStatement = useMemo(() => {
+    if (cursor.statement && logicalTableIn(cursor.statement.text)) return cursor.statement;
+    if (!editorDoc.sql || !editorDoc.sql.includes('@')) return null;
+    return splitStatements(editorDoc.sql, editorConn.dialect).find((s) => Boolean(logicalTableIn(s.text))) ?? null;
+  }, [cursor.statement, editorDoc.sql, editorConn.dialect]);
+
+  const maxSideWidth = Math.max(
+    180,
+    Math.min(560, Math.floor((viewportWidth - 50) * 0.42), viewportWidth - 50 - 380)
+  );
+  const effectiveSideWidth = Math.max(180, Math.min(sideWidth, maxSideWidth));
+
+  const hasMongoBar = conn.dialect === 'mongodb';
+  const hasRoutingBar = conn.dialect !== 'mongodb' && conn.dialect !== 'redis' && Boolean(routingStatement);
+  const workspaceChromeH = (hideTopRedisCommandBar ? 0 : 40) + (hasMongoBar ? 40 : 0) + (hasRoutingBar ? 36 : 0) + 6;
+  const maxEditorHeight = Math.max(90, workspaceHeight - workspaceChromeH - 160);
+  const effectiveEditorHeight = Math.max(90, Math.min(editorHeight, maxEditorHeight));
+  const renderedEditorHeight =
+    editorConn.dialect === 'mongodb' && getMongoUi(editorDoc, editorConn).mode === 'pipeline'
+      ? Math.min(maxEditorHeight, Math.max(effectiveEditorHeight, Math.min(340, maxEditorHeight)))
+      : effectiveEditorHeight;
 
   const startDrag = (axis: 'x' | 'y', e: ReactMouseEvent) => {
     e.preventDefault();
     setDragging(axis);
     const start = axis === 'x' ? e.clientX : e.clientY;
-    const startVal = axis === 'x' ? sideWidth : editorHeight;
-    const maxY = (workspaceRef.current?.clientHeight ?? 800) - 160;
+    const startVal = axis === 'x' ? effectiveSideWidth : effectiveEditorHeight;
+    const maxX = maxSideWidth;
+    const liveWorkspaceH = workspaceRef.current?.clientHeight || workspaceHeight;
+    const maxY = Math.max(90, liveWorkspaceH - workspaceChromeH - 160);
     const move = (ev: MouseEvent) => {
-      if (axis === 'x') setSideWidth(Math.max(200, Math.min(560, startVal + ev.clientX - start)));
+      if (axis === 'x') setSideWidth(Math.max(180, Math.min(maxX, startVal + ev.clientX - start)));
       else setEditorHeight(Math.max(90, Math.min(maxY, startVal + ev.clientY - start)));
     };
     const up = () => {
@@ -3029,6 +3179,13 @@ export default function App() {
     { id: 'format', label: t('app.cmdFormatSql'), kbd: 'Shift+Alt+F', run: format },
     { id: 'results', label: t('app.cmdToggleResults'), kbd: 'Ctrl+R', run: () => patchDoc(doc.id, (d) => ({ ...d, resultsHidden: !docResultsHidden })) },
     { id: 'theme', label: theme === 'dark' ? t('app.cmdSwitchLight') : t('app.cmdSwitchDark'), run: () => setTheme((th) => (th === 'dark' ? 'light' : 'dark')) },
+    ...(desktopRuntime
+      ? [
+          { id: 'zoom-in', label: t('app.cmdZoomIn'), kbd: 'Ctrl+=', run: zoomIn },
+          { id: 'zoom-out', label: t('app.cmdZoomOut'), kbd: 'Ctrl+-', run: zoomOut },
+          { id: 'zoom-reset', label: t('app.cmdZoomReset'), kbd: 'Ctrl+0', run: zoomReset },
+        ]
+      : []),
     { id: 'lang-system', label: t('app.cmdLangSystem'), run: () => setPreference('system') },
     { id: 'lang-en', label: t('app.cmdLangEn'), run: () => setPreference('en') },
     { id: 'lang-zh', label: t('app.cmdLangZh'), run: () => setPreference('zh-CN') },
@@ -3099,13 +3256,6 @@ export default function App() {
     [savedRulePacks, doc.connId]
   );
 
-  // Keep RoutingBar sticky on any query tab containing an @logical_table (never hide on selection or blank lines).
-  const routingStatement = useMemo(() => {
-    if (cursor.statement && logicalTableIn(cursor.statement.text)) return cursor.statement;
-    if (!editorDoc.sql || !editorDoc.sql.includes('@')) return null;
-    return splitStatements(editorDoc.sql, editorConn.dialect).find((s) => Boolean(logicalTableIn(s.text))) ?? null;
-  }, [cursor.statement, editorDoc.sql, editorConn.dialect]);
-
   return (
     <div className="app" style={dragging ? { cursor: dragging === 'x' ? 'col-resize' : 'row-resize', userSelect: 'none' } : undefined}>
       <TopBar
@@ -3113,6 +3263,7 @@ export default function App() {
         db={doc.db}
         connections={connections}
         theme={theme}
+        uiZoom={uiZoom}
         activeDocKind={doc.kind}
         ruleConfiguredDbs={ruleConfiguredDbsForActiveConn}
         demoMode={demoMode}
@@ -3126,6 +3277,7 @@ export default function App() {
         }}
         onQuickOpen={() => setQuick('')}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onSetZoom={desktopRuntime ? (pct) => setUiZoom(pct, false) : undefined}
         onHistory={() => setSide((s) => (s === 'history' ? null : 'history'))}
         onInternals={() => openSingleton('internals')}
       />
@@ -3152,7 +3304,7 @@ export default function App() {
         />
         {side && (
           <>
-            <aside className="side" style={{ width: sideWidth }} aria-label={t('app.sidebarAria')}>
+            <aside className="side" style={{ width: effectiveSideWidth }} aria-label={t('app.sidebarAria')}>
               {side === 'explorer' && (
                 <ObjectExplorer
                   connections={connections}
@@ -3526,10 +3678,7 @@ export default function App() {
                   : docResultsHidden
                     ? undefined
                     : {
-                        height:
-                          editorConn.dialect === 'mongodb' && getMongoUi(editorDoc, editorConn).mode === 'pipeline'
-                            ? Math.max(editorHeight, 340)
-                            : editorHeight,
+                        height: renderedEditorHeight,
                       }
               }
             >

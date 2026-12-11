@@ -1436,8 +1436,8 @@ export function InspectorView({
               </div>
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(300px, 1fr)', gap: 12, alignItems: 'start' }}>
-              <div style={{ overflowX: 'auto' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: 12, alignItems: 'start' }}>
+              <div style={{ overflowX: 'auto', minWidth: 0 }}>
                 <table className="table">
                   <thead>
                     <tr>
@@ -1488,7 +1488,7 @@ export function InspectorView({
                 </table>
               </div>
 
-              <div className="panel-soft" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="panel-soft" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                   <b style={{ fontSize: 12.5 }}>{t('inspector.validatorDraftTitle')}</b>
                   <span className="muted" style={{ fontSize: 11 }}>{t('inspector.validatorDraftSub')}</span>

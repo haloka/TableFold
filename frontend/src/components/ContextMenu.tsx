@@ -36,7 +36,7 @@ export function ContextMenu({ x, y, items, onClose, label, anchor }: ContextMenu
       top: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)),
     });
     el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [x, y]);
+  }, [x, y, items.length]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {

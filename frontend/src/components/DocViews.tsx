@@ -1211,9 +1211,9 @@ export function CapacityView({
                       const sz = p.dataBytes + p.indexBytes;
                       const pct = Math.max(2, Math.round((sz / maxP) * 100));
                       return (
-                        <div key={p.name} style={{ display: 'grid', gridTemplateColumns: '140px 140px 1fr 90px 130px', gap: 8, alignItems: 'center', marginBottom: 4, fontSize: 12 }}>
-                          <span className="mono">{p.name}</span>
-                          <span className="mono muted" title={p.description}>{p.description}</span>
+                        <div key={p.name} style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 140px) minmax(80px, 140px) minmax(60px, 1fr) 76px auto', gap: 8, alignItems: 'center', marginBottom: 4, fontSize: 12 }}>
+                          <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                          <span className="mono muted" title={p.description} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.description}</span>
                           <div style={{ height: 7, background: 'var(--border)', borderRadius: 4, overflow: 'hidden' }}>
                             <div style={{ width: `${pct}%`, height: '100%', background: p.isMaxValue && sz > 0 ? 'var(--danger)' : 'var(--accent-hi)' }} />
                           </div>
@@ -2188,13 +2188,13 @@ export function CapacityView({
                               const sz = sh.dataBytes + sh.indexBytes;
                               const pct = Math.max(2, Math.round((sz / Math.max(1, g.skew?.maxBytes ?? sz)) * 100));
                               return (
-                                <div key={sh.table} style={{ display: 'grid', gridTemplateColumns: '240px 1fr 90px 90px', gap: 10, alignItems: 'center', marginBottom: 5, fontSize: 12 }}>
-                                  <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{sh.table}</span>
+                                <div key={sh.table} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 240px) minmax(60px, 1fr) 80px 80px', gap: 10, alignItems: 'center', marginBottom: 5, fontSize: 12 }}>
+                                  <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sh.table}</span>
                                   <div style={{ height: 7, background: 'var(--border)', borderRadius: 4, overflow: 'hidden' }}>
                                     <div style={{ width: `${pct}%`, height: '100%', background: pct > 80 ? 'var(--warn-solid)' : 'var(--accent-hi)' }} />
                                   </div>
-                                  <span className="mono" style={{ textAlign: 'right' }}>{formatBytes(sz)}</span>
-                                  <span className="muted" style={{ textAlign: 'right' }}>{formatCount(sh.estimatedRows)}{t('docViews.rowsUnit')}</span>
+                                  <span className="mono" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatBytes(sz)}</span>
+                                  <span className="muted" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCount(sh.estimatedRows)}{t('docViews.rowsUnit')}</span>
                                 </div>
                               );
                             })}

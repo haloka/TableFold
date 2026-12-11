@@ -52,7 +52,7 @@ interface Cell {
   c: number;
 }
 
-const HEADER_H = 33;
+const HEADER_H = 32;
 const ROWNUM_W = 56;
 
 export function formatCell(v: unknown, col: ResultColumn): string {

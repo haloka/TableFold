@@ -634,12 +634,12 @@ export function SchemaDiffView({
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'minmax(300px, 1.05fr) minmax(320px, 1.35fr)',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
                   gap: 12,
                   marginTop: 10,
                 }}
               >
-                <div style={{ maxHeight: 420, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
+                <div style={{ maxHeight: 420, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6, minWidth: 0 }}>
                   <table className="table">
                     <thead>
                       <tr>
@@ -696,7 +696,7 @@ export function SchemaDiffView({
                   </table>
                 </div>
 
-                <div className="panel-soft" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="panel-soft" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
                   {activeEntry ? (
                     <>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -709,8 +709,8 @@ export function SchemaDiffView({
                         </span>
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                        <div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 8 }}>
+                        <div style={{ minWidth: 0 }}>
                           <div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>
                             {t('dbaTools.diffSourceDdlHeader')}
                           </div>
@@ -718,7 +718,7 @@ export function SchemaDiffView({
                             {activeEntry.sourceDdl || t('dbaTools.diffSourceMissingComment')}
                           </pre>
                         </div>
-                        <div>
+                        <div style={{ minWidth: 0 }}>
                           <div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>
                             {t('dbaTools.diffTargetDdlHeader')}
                           </div>
