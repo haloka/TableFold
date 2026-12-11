@@ -1,0 +1,147 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: |
+          cd frontend
+          npm ci
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+  build-desktop:
+    needs: build-frontend
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            goos: darwin
+            arch: arm64
+            artifact_glob: dist-release/TableFold-darwin-arm64.dmg
+          - os: windows-latest
+            goos: windows
+            arch: amd64
+            artifact_glob: dist-release/TableFold-windows-*
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: Install Wails v3 CLI
+        if: matrix.goos == 'windows'
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - name: Build & Package macOS ARM64 DMG
+        if: matrix.goos == 'darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+          CGO_ENABLED=1 CGO_CFLAGS="-mmacosx-version-min=12.0" CGO_LDFLAGS="-mmacosx-version-min=12.0" MACOSX_DEPLOYMENT_TARGET="12.0" GOOS=darwin GOARCH=arm64 go build -tags production -trimpath -buildvcs=false -ldflags="-s -w" -o dist-release/tablefold .
+
+          APP_DIR="dist-release/TableFold.app"
+          rm -rf "${APP_DIR}"
+          mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+          cp dist-release/tablefold "${APP_DIR}/Contents/MacOS/tablefold"
+          cp build/darwin/Info.plist "${APP_DIR}/Contents/Info.plist"
+          cp build/darwin/icons.icns "${APP_DIR}/Contents/Resources/icons.icns"
+          if [ -f build/darwin/Assets.car ]; then
+            cp build/darwin/Assets.car "${APP_DIR}/Contents/Resources/"
+          fi
+          xattr -cr "${APP_DIR}"
+          codesign --force --deep --sign - "${APP_DIR}"
+          codesign --verify --deep --strict "${APP_DIR}"
+
+          DMG_STAGE="dist-release/dmg-stage"
+          rm -rf "${DMG_STAGE}"
+          mkdir -p "${DMG_STAGE}"
+          cp -R "${APP_DIR}" "${DMG_STAGE}/"
+          ln -s /Applications "${DMG_STAGE}/Applications"
+          hdiutil create -volname "TableFold" -srcfolder "${DMG_STAGE}" -ov -format UDZO "dist-release/TableFold-darwin-arm64.dmg"
+      - name: Build & Package Windows Installer and Portable Zip
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist-release, bin | Out-Null
+          wails3 generate icons -input build/appicon.png -macfilename build/darwin/icons.icns -windowsfilename build/windows/icon.ico -sizes 256,128,64,48,32,24,16
+          wails3 generate syso -arch ${{ matrix.arch }} -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out "wails_windows_${{ matrix.arch }}.syso"
+          try {
+            $env:CGO_ENABLED = "0"
+            go build -tags production -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui" -o dist-release/TableFold.exe .
+          } finally {
+            Remove-Item -Force "wails_windows_${{ matrix.arch }}.syso" -ErrorAction SilentlyContinue
+          }
+          Compress-Archive -Force -Path dist-release/TableFold.exe -DestinationPath dist-release/TableFold-windows-amd64-portable.zip
+
+          $makensisCmd = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensisCmd) {
+            $defaultNsis = "C:\Program Files (x86)\NSIS"
+            if (Test-Path (Join-Path $defaultNsis "makensis.exe")) {
+              $env:PATH = "$defaultNsis;$env:PATH"
+            } else {
+              choco install nsis -y --no-progress
+              $env:PATH = "$defaultNsis;$env:PATH"
+            }
+          }
+
+          wails3 generate webview2bootstrapper -dir "build/windows/nsis"
+          $exeAbs = (Resolve-Path "dist-release/TableFold.exe").Path
+          $nsisArgs = @("-DARG_WAILS_AMD64_BINARY=$exeAbs")
+          if ("${{ github.ref_name }}" -match '^v?(\d+\.\d+\.\d+)$') {
+            $nsisArgs += "-DINFO_PRODUCTVERSION=$($Matches[1])"
+          }
+          $nsisArgs += "project.nsi"
+
+          Push-Location build/windows/nsis
+          try {
+            & makensis @nsisArgs
+          } finally {
+            Pop-Location
+          }
+          Move-Item -Force "bin/TableFold-amd64-installer.exe" "dist-release/TableFold-windows-amd64-installer.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.goos }}
+          path: ${{ matrix.artifact_glob }}
+
+  publish-release:
+    needs: [build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: artifacts
+      - name: Generate checksums and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-files
+          find artifacts -type f -exec mv {} release-files/ \;
+          (cd release-files && sha256sum * > checksums.txt)
+          gh release create "${{ github.ref_name }}" release-files/* --repo "${{ github.repository }}" --generate-notes

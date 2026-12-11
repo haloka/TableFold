@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in TableFold
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue! Please sanitize any hostnames, credentials, or production table/data samples before submitting.
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Database Engine
+      options:
+        - MySQL / MariaDB
+        - PostgreSQL
+        - SQLite
+        - MongoDB
+        - Redis / Valkey
+        - N/A (UI / General)
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime_mode
+    attributes:
+      label: Runtime Mode
+      options:
+        - Desktop (macOS)
+        - Desktop (Windows)
+        - Desktop (Linux)
+        - Headless Server (`cmd/server`)
+        - Docker (`ghcr.io/haloka/tablefold`)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TableFold & Database Version
+      placeholder: e.g. TableFold v0.1.0, MySQL 8.4.2 / PG 16.4
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Connect to ...
+        2. Run query / open view ...
+        3. Observe error ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Error Output (Sanitized)
+      render: text

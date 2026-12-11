@@ -1,0 +1,43 @@
+# Local development databases for testing TableFold against real MySQL 8.4, PostgreSQL 16, MongoDB 7.0, and Redis 7.4.
+# Usage:
+#   docker compose -f docker-compose.dev.yml up -d
+#   go run ./scripts/bench-seed --dialect mysql --tables 6000
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: tablefold-dev-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: tablefold_dev
+      MYSQL_DATABASE: app_core
+    ports:
+      - "13306:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --table-open-cache=4000
+      - --table-definition-cache=4000
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: tablefold-dev-postgres
+    environment:
+      POSTGRES_USER: tablefold
+      POSTGRES_PASSWORD: tablefold_dev
+      POSTGRES_DB: app_core
+    ports:
+      - "15432:5432"
+
+  mongodb:
+    image: mongo:7.0
+    container_name: tablefold-dev-mongodb
+    ports:
+      - "17017:27017"
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: tablefold-dev-redis
+    ports:
+      - "16379:6379"
+    command: ["redis-server", "--appendonly", "yes"]

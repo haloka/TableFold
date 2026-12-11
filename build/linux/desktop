@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=TableFold
+Comment=Cross-platform database workspace for massive sharded tables and large tables
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/tablefold.exe %u
+Terminal=false
+Type=Application
+Icon=tablefold.exe
+Categories=Utility;
+StartupWMClass=tablefold.exe
+
+ 

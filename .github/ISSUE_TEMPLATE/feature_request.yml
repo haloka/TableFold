@@ -1,0 +1,34 @@
+name: Feature Request
+description: Suggest an improvement, new DBA diagnostic, or sharding rule enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sharding Engine / Rule Pack
+        - MySQL / MariaDB DBA
+        - PostgreSQL DBA
+        - SQLite DBA
+        - MongoDB DBA
+        - Redis / Valkey DBA
+        - Cross-Engine (Schema Diff / Designer / Backup / Audit)
+        - UI / Editor / Performance
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What DBA or large-scale database workflow problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the behavior, SQL/command integration, or UI you have in mind.
+    validations:
+      required: true

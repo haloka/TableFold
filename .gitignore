@@ -1,0 +1,41 @@
+# Build & binaries
+bin/
+build/bin/
+dist-release/
+.task/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.syso
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/bindings/
+
+# Local runtime data & secrets
+.tablefold/
+.vault.key
+*.db
+*.db-*
+*.sqlite
+*.sqlite*
+*.enc
+*.key
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+
+# OS & IDEs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/
+*.lnk
+*.swp

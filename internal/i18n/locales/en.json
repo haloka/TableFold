@@ -1,0 +1,5 @@
+{
+  "app.description": "Multi-engine DBA workbench for massive sharded tables and GB-scale data (MySQL, PostgreSQL, SQLite, MongoDB)",
+  "guard.read_only": "Read-only connection blocked %s. Switch to a read-write connection to execute writes.",
+  "guard.prod_unbounded_write": "%s without a top-level WHERE clause was blocked on PROD connection."
+}

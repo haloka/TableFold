@@ -1,0 +1,1831 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TableFold — Full Workbench &amp; Multi-Engine DBA Pro UI Design Canvas (37 Artboards)</title>
+<style>
+:root, :root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas-outer: #0a0c10;
+  --bg: #0e1116;
+  --panel: #151a21;
+  --panel-2: #12161c;
+  --raised: #1b212a;
+  --border: #262d38;
+  --border-strong: #2b3340;
+  --row-border: #1a2029;
+  --text: #e6eaf0;
+  --text-2: #c9d1dc;
+  --muted: #9aa4b2;
+  --dim: #7d8796;
+  --accent: #2563eb;
+  --accent-hi: #4c8dff;
+  --accent-text: #6ea8fe;
+  --accent-text-2: #9cc3ff;
+  --accent-soft: #16233a;
+  --accent-border: #24406b;
+  --selected: #1b2a44;
+  --cell-selected: #1a2d50;
+  --ok: #6be0a3;
+  --ok-bg: #12261c;
+  --ok-border: #1e4d35;
+  --warn: #ffc56b;
+  --warn-bg: #2a2112;
+  --warn-border: #5c4415;
+  --danger: #ff9592;
+  --danger-bg: #2a1417;
+  --danger-border: #5a2328;
+  --danger-solid: #e5484d;
+  --edit: #ffd666;
+  --edit-bg: #3a3113;
+  --edit-border: #8a6d1a;
+  --syn-kw: #c4a7ff;
+  --syn-fn: #82aaff;
+  --syn-str: #a5e075;
+  --syn-num: #f5b76b;
+  --syn-hint: #5fd4c4;
+  --mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --sans: Inter, 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas-outer: #eaedf2;
+  --bg: #ffffff;
+  --panel: #f6f7f9;
+  --panel-2: #f1f3f6;
+  --raised: #eef1f5;
+  --border: #d9dee5;
+  --border-strong: #c9d0da;
+  --row-border: #edf0f4;
+  --text: #1a1f27;
+  --text-2: #343b46;
+  --muted: #5b6472;
+  --dim: #6b7380;
+  --accent: #2563eb;
+  --accent-hi: #2563eb;
+  --accent-text: #1d4ed8;
+  --accent-text-2: #1d4ed8;
+  --accent-soft: #eaf1ff;
+  --accent-border: #b7cdf7;
+  --selected: #dbe7ff;
+  --cell-selected: #d6e4ff;
+  --ok: #17663f;
+  --ok-bg: #e6f6ee;
+  --ok-border: #a6ddbf;
+  --warn: #8a5a00;
+  --warn-bg: #fff4de;
+  --warn-border: #f2d08a;
+  --danger: #b4232a;
+  --danger-bg: #fdecec;
+  --danger-border: #f5b5b8;
+  --danger-solid: #e5484d;
+  --edit: #7a5a00;
+  --edit-bg: #fff3c4;
+  --edit-border: #e2c25b;
+  --syn-kw: #7c3aed;
+  --syn-fn: #1d4ed8;
+  --syn-str: #2f7d32;
+  --syn-num: #b45309;
+  --syn-hint: #0f766e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--canvas-outer); color: var(--text); font-family: var(--sans); font-size: 13px; line-height: 1.45; }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* Canvas Navigator Bar */
+.nav-bar {
+  position: sticky; top: 0; z-index: 100;
+  background: var(--panel); border-bottom: 1px solid var(--border);
+  padding: 10px 24px; display: flex; flex-direction: column; gap: 8px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.22);
+}
+.nav-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nav-title { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; margin-right: 8px; }
+.nav-pill {
+  padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  background: var(--raised); border: 1px solid var(--border); color: var(--text-2);
+}
+.nav-pill.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text-2); font-weight: 600; }
+.nav-pill.warn-active { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); font-weight: 600; }
+.nav-search {
+  height: 28px; padding: 0 10px; border-radius: 6px; width: 230px;
+  background: var(--bg); border: 1px solid var(--border-strong); color: var(--text); font-size: 12px;
+}
+.anchor-strip { display: flex; flex-wrap: wrap; gap: 4px; max-height: 54px; overflow-y: auto; }
+.anchor-chip {
+  text-decoration: none; font-family: var(--mono); font-size: 11px; padding: 2px 7px; border-radius: 4px;
+  background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+}
+.anchor-chip:hover { border-color: var(--accent-border); color: var(--accent-text); }
+.anchor-chip.is-new { border-color: var(--accent-border); color: var(--accent-text-2); }
+.anchor-chip.is-up { border-color: var(--warn-border); color: var(--warn); }
+
+/* Canvas Container */
+.canvas-wrap { padding: 28px 32px 80px; display: flex; flex-direction: column; align-items: center; gap: 42px; }
+.board { width: 1360px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 108px; }
+.board.hidden { display: none; }
+.board-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; }
+.board-meta h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.board-id { font-family: var(--mono); font-size: 12px; padding: 2px 7px; border-radius: 5px; background: var(--panel); border: 1px solid var(--border); color: var(--accent-text); }
+.board-desc { font-size: 12px; color: var(--muted); }
+.badge-new { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent-text-2); font-weight: 600; }
+.badge-up { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn); font-weight: 600; }
+
+/* Window Frame */
+.app-frame {
+  width: 1360px; min-height: 760px; border-radius: 10px; overflow: hidden;
+  background: var(--bg); border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 48px rgba(0,0,0,.35); display: flex; flex-direction: column;
+}
+.topbar {
+  height: 44px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+}
+.env-pill {
+  display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border-radius: 6px; font-size: 12px;
+}
+.env-PROD { background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--danger); }
+.env-STAGING { background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn); }
+.env-DEV { background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok); }
+.env-LOCAL { background: var(--raised); border: 1px solid var(--border-strong); color: var(--text-2); }
+.env-tag { font-weight: 700; font-size: 10.5px; letter-spacing: .05em; }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border-radius: 6px; background: var(--raised); border: 1px solid var(--border-strong);
+  color: var(--text-2); font-size: 12px; font-weight: 500; white-space: nowrap;
+}
+.btn.sm { height: 24px; padding: 0 8px; font-size: 11.5px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+.btn.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+.btn.disabled { opacity: .45; cursor: not-allowed; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px;
+  border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  background: var(--raised); border: 1px solid var(--border); color: var(--text-2);
+}
+.chip.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+.chip.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+.chip.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+.chip.blue { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text-2); }
+.search-mock {
+  flex: 1; max-width: 440px; height: 28px; padding: 0 10px; border-radius: 6px;
+  background: var(--bg); border: 1px solid var(--border-strong); color: var(--muted);
+  display: flex; align-items: center; gap: 8px; font-size: 12px;
+}
+.kbd { font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--muted); }
+
+.body-row { flex: 1; display: flex; min-height: 0; }
+.rail {
+  width: 48px; flex-shrink: 0; background: var(--panel-2); border-right: 1px solid var(--border);
+  padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.rail-btn {
+  width: 34px; height: 34px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: var(--muted);
+}
+.rail-btn.active { background: var(--selected); color: var(--accent-text-2); border: 1px solid var(--accent-border); }
+.rail-sep { width: 22px; height: 1px; background: var(--border); margin: 4px 0; }
+.explorer {
+  width: 248px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border);
+  padding: 10px 8px; display: flex; flex-direction: column; gap: 3px; font-size: 12px;
+}
+.exp-hdr { font-weight: 700; font-size: 11.5px; color: var(--muted); padding: 2px 6px 6px; display: flex; justify-content: space-between; }
+.exp-row {
+  display: flex; align-items: center; gap: 6px; min-height: 25px; padding: 2px 6px; border-radius: 5px;
+  color: var(--text-2);
+}
+.exp-row.sel { background: var(--selected); color: var(--text); }
+.exp-row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-row .mt { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+
+.main { flex: 1; min-width: 0; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; background: var(--bg); }
+.main-hdr { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.main-hdr h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.subtab {
+  padding: 5px 11px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+}
+.subtab.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text-2); font-weight: 600; }
+.subtab.disabled { opacity: .45; border-style: dashed; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.kpi-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.kpi-card .kt { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.kpi-card .kv { font-family: var(--mono); font-size: 18px; font-weight: 700; color: var(--text); }
+.kpi-card .ks { font-size: 11.5px; color: var(--dim); }
+
+.card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.card.danger-box { border-color: var(--danger-border); }
+.card.warn-box { border-color: var(--warn-border); }
+.card-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 13px; }
+.split-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.split-asym { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+
+.banner {
+  padding: 8px 12px; border-radius: 7px; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.banner.warn { background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn); }
+.banner.danger { background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--danger); }
+.banner.ok { background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok); }
+.banner.blue { background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent-text-2); }
+
+.tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tbl th {
+  text-align: left; padding: 6px 8px; color: var(--muted); font-weight: 600; font-size: 11.5px;
+  background: var(--panel-2); border-bottom: 1px solid var(--border);
+}
+.tbl td { padding: 6px 8px; border-bottom: 1px solid var(--row-border); color: var(--text-2); vertical-align: middle; }
+.tbl tr.hl td { background: rgba(229, 72, 77, 0.08); }
+.tbl td.edit-cell { background: var(--edit-bg); box-shadow: inset 0 0 0 1px var(--edit-border); color: var(--edit); }
+.tbl td.sel-cell { background: var(--cell-selected); box-shadow: inset 0 0 0 1px var(--accent-hi); }
+
+.code {
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px;
+  font-family: var(--mono); font-size: 11.8px; line-height: 1.55; white-space: pre-wrap; color: var(--text-2);
+}
+.kw { color: var(--syn-kw); } .fn { color: var(--syn-fn); } .st { color: var(--syn-str); }
+.nm { color: var(--syn-num); } .cm { color: var(--dim); font-style: italic; } .ht { color: var(--syn-hint); }
+
+.change-bar {
+  margin-top: auto; padding: 8px 12px; border-radius: 8px;
+  background: var(--panel-2); border: 1px solid var(--accent-border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px;
+}
+.statusbar {
+  height: 26px; padding: 0 10px 0 0; background: var(--panel); border-top: 1px solid var(--border);
+  display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: var(--muted); flex-shrink: 0;
+}
+.sb-env { height: 26px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.sb-dot { width: 7px; height: 7px; border-radius: 50%; }
+.bar-track { height: 7px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; display: flex; }
+.modal-shell {
+  width: 100%; max-width: 1020px; margin: 18px auto; background: var(--panel); border: 1px solid var(--border-strong);
+  border-radius: 10px; box-shadow: 0 24px 60px rgba(0,0,0,.45); overflow: hidden; display: flex; flex-direction: column;
+}
+.modal-bg {
+  flex: 1; background: rgba(6,8,12,.72); padding: 16px 24px; display: flex; align-items: center; justify-content: center;
+}
+</style>
+</head>
+<body>
+<div class="nav-bar">
+  <div class="nav-row">
+    <div class="nav-title">
+      <svg width="18" height="18" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="4" rx="1.5" fill="#2563EB"/><rect x="4" y="8.5" width="12" height="4" rx="1.5" fill="#4C8DFF"/><rect x="6" y="14" width="8" height="3.5" rx="1.5" fill="#9CC3FF"/></svg>
+      <span>TableFold Full UI Design Canvas (37 Artboards)</span>
+    </div>
+    <button class="nav-pill active" data-group="all">All (37)</button>
+    <button class="nav-pill" data-group="g1">01 · Core Workbench &amp; Global Guardrails W01–W10 (10)</button>
+    <button class="nav-pill" data-group="g2">02 · Object Inspector, Diff &amp; MongoDB D01–D08, D22 (9)</button>
+    <button class="nav-pill" data-group="g3">03 · Monitor War Room, Storage &amp; Internals D09–D21, D23–D24 (15)</button>
+    <button class="nav-pill" data-group="g4">04 · Table Designer, Import/Backup &amp; Audit D25–D27 (3)</button>
+    <button class="nav-pill" id="btnOnlyUpdated">New / Updated Only (21)</button>
+    <input class="nav-search" id="searchBoards" placeholder="Filter artboards (e.g. SQLite / Mongo / D22 / drift)…">
+    <button class="nav-pill" id="btnTheme" style="margin-left:auto">Switch to Light Theme</button>
+  </div>
+  <div class="anchor-strip" id="anchorStrip"></div>
+</div>
+<main class="canvas-wrap" id="canvasWrap"></main>
+<script>
+const ICONS = {
+  database: '<ellipse cx="8" cy="3.5" rx="5" ry="2"/><path d="M3 3.5v9c0 1.1 2.2 2 5 2s5-.9 5-2v-9M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
+  braces: '<path d="M5.5 2.5c-1.5 0-2 .5-2 2V6c0 1-.5 2-1.5 2 1 0 1.5 1 1.5 2v1.5c0 1.5.5 2 2 2M10.5 2.5c1.5 0 2 .5 2 2V6c0 1 .5 2 1.5 2-1 0-1.5 1-1.5 2v1.5c0 1.5-.5 2-2 2"/>',
+  layers: '<path d="M8 2l6 3-6 3-6-3 6-3z"/><path d="M2 8l6 3 6-3M2 11l6 3 6-3"/>',
+  route: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="12" cy="3.5" r="1.5"/><circle cx="8" cy="12.5" r="1.5"/><path d="M4 5v1c0 1.5 1.5 2.5 4 3 2.5-.5 4-1.5 4-3V5M8 9v2"/>',
+  pie: '<path d="M7 2.5a5.5 5.5 0 106.5 6.5H7V2.5z"/><path d="M9.5 1.5a5 5 0 015 5h-5v-5z"/>',
+  activity: '<path d="M1.5 8h3l2-5 3 10 2-5h3"/>',
+  sliders: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/><circle cx="5.5" cy="4" r="1.4" fill="var(--panel-2)"/><circle cx="10.5" cy="8" r="1.4" fill="var(--panel-2)"/><circle cx="6.5" cy="12" r="1.4" fill="var(--panel-2)"/>',
+  clock: '<circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1.5"/>',
+  sun: '<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/>',
+};
+const svg = (k, sz=17) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]||''}</svg>`;
+const logo = `<svg width="19" height="19" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="4" rx="1.5" fill="#2563EB"/><rect x="4" y="8.5" width="12" height="4" rx="1.5" fill="#4C8DFF"/><rect x="6" y="14" width="8" height="3.5" rx="1.5" fill="#9CC3FF"/></svg>`;
+
+function topbar({env='PROD', conn='prod-mysql-01', ver='MySQL 8.4.2', db='app_core', badge='Read-Only Session', badgeCls='ok'}) {
+  return `<header class="topbar">
+    <div style="display:flex;align-items:center;gap:7px;padding-right:4px;font-weight:700;font-size:13.5px">${logo}<span>TableFold</span></div>
+    <div class="env-pill env-${env}"><span class="env-tag">${env}</span><span class="mono">${conn} · ${ver}</span><span>▾</span></div>
+    ${db ? `<button class="btn"><span class="mono">${db}</span> ▾</button>` : ''}
+    <div class="search-mock">${svg('search',14)}<span style="flex:1">Jump to table, collection, column, variable, or DBA command…</span><span class="kbd">Ctrl P</span></div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+      ${badge ? `<span class="chip ${badgeCls}">${badge}</span>` : ''}
+      <button class="btn sm" title="Query History">${svg('clock',14)}</button>
+      <button class="btn sm" title="Toggle Theme">${svg('sun',14)}</button>
+      <button class="btn sm" title="Settings">${svg('gear',14)}</button>
+    </div>
+  </header>`;
+}
+
+function rail(activeKey='database') {
+  const top = [['database','Object Explorer'],['search','Global Jump Ctrl+P'],['braces','Snippets & Templates'],['layers','Schema & Drift'],['route','Sharding & Bucketing Rules']];
+  const bot = [['pie','Capacity, Bloat & Storage'],['activity','Sessions, Locks & Slow Queries'],['sliders','Instance Internals & Security Audit']];
+  const btn = ([k, title]) => `<button class="rail-btn ${k===activeKey?'active':''}" title="${title}">${svg(k,17)}</button>`;
+  return `<nav class="rail">${top.map(btn).join('')}<div class="rail-sep"></div>${bot.map(btn).join('')}</nav>`;
+}
+
+function explorer(title, rows) {
+  return `<aside class="explorer"><div class="exp-hdr"><span>${title}</span><span class="mono">Ctrl+P</span></div>${
+    rows.map(r => `<div class="exp-row ${r.sel?'sel':''}" style="padding-left:${(r.d||0)*10+6}px">
+      <span class="mono" style="color:var(--dim);font-size:11px">${r.ic||'▸'}</span>
+      <span class="nm mono">${r.n}</span>
+      ${r.b ? `<span class="chip ${r.bc||''}" style="height:17px;font-size:10px;padding:0 5px">${r.b}</span>` : ''}
+      ${r.m ? `<span class="mt">${r.m}</span>` : ''}
+    </div>`).join('')
+  }</aside>`;
+}
+
+function statusbar({env='PROD', conn='prod-mysql-01', ver='MySQL 8.4.2', db='app_core', mode='Read-Only · Auto-Commit', extra='UTF-8 · Ctrl+I / Alt+F1 Schema', jobs='Job Center: 1 running (68%)'}) {
+  const dot = env==='PROD' ? '#e5484d' : env==='STAGING' ? '#f5a524' : env==='DEV' ? '#30a46c' : '#7d8796';
+  return `<footer class="statusbar">
+    <span class="sb-env env-${env}"><span class="sb-dot" style="background:${dot}"></span>${env} · ${conn}</span>
+    <span>${ver}</span><span>${db}</span><span>${mode}</span>
+    <span style="margin-left:auto">${extra}</span>
+    <span class="chip blue" style="height:20px;font-size:10.5px">⚙ ${jobs}</span>
+  </footer>`;
+}
+
+function kpis(list) {
+  return `<div class="kpi-grid">${list.map(([t,v,s,cls=''])=>`<div class="kpi-card"><div class="kt">${t}</div><div class="kv" style="${cls}">${v}</div><div class="ks">${s}</div></div>`).join('')}</div>`;
+}
+
+function changeBar(title, steps, risk='High-Risk Write · Connection Name Required', rev='Rollback script available') {
+  return `<div class="change-bar">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span class="chip blue">ChangePlan</span>
+      <strong>${title}</strong>
+      <span class="chip warn">${steps}</span>
+      <span class="chip danger">${risk}</span>
+      <span style="color:var(--muted)">${rev}</span>
+    </div>
+    <div style="display:flex;gap:6px"><button class="btn sm">Copy to Editor</button><button class="btn sm primary">Confirm &amp; Execute…</button></div>
+  </div>`;
+}
+
+function shell(cfg, contentHtml) {
+  return `<div class="app-frame">
+    ${topbar(cfg.top || {})}
+    <div class="body-row">
+      ${rail(cfg.rail || 'database')}
+      ${cfg.exp ? explorer(cfg.exp.title, cfg.exp.rows) : ''}
+      <main class="main">${contentHtml}</main>
+    </div>
+    ${statusbar(cfg.sb || {})}
+  </div>`;
+}
+
+const BOARDS = [
+  // ================= GROUP 1: W01 - W10 =================
+  {
+    id:'W01', group:'g1', tag:'up', title:'Query Workbench (Main Window · 8-Icon Rail + Shard Routing Bar + Job Center Footer)',
+    desc:'Unified Shell: TopBar (History/Theme/Settings), 8-icon ActivityRail (with Snippets), auto-revealed Shard Routing Bar, streaming grid, and JobCenter StatusBar',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.0.36',db:'app_db',badge:'Read-Only Session',badgeCls:'ok'},
+      rail:'database',
+      exp:{title:'Object Explorer (59,042 Tables)',rows:[
+        {ic:'▾',n:'Tables (5 Groups · 59,042)',m:'FTS5'},
+        {ic:'▾',n:'@biz_detail_log',b:'Rule',bc:'blue',m:'58,420',d:1,sel:true},
+        {ic:'▸',n:'Columns (9 · Shared Template)',m:'id PK',d:2},
+        {ic:'▸',n:'Indexes (3)',m:'PRIMARY',d:2},
+        {ic:'▸',n:'metric_rollup_1m_*',b:'Auto',m:'128',d:1},
+        {ic:'▸',n:'wallet_transactions_*',b:'Rule',bc:'blue',m:'128',d:1},
+        {ic:'▸',n:'audit_log_no_pk_*',b:'No PK',bc:'warn',m:'365',d:1},
+        {ic:' ',n:'sys_config',m:'142 rows',d:1},
+      ]},
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.0.36',db:'app_db',mode:'Read-Only · Auto-Commit',extra:'3 cells selected · Sum 1,024.50 · Avg 341.50 · Max 668.60',jobs:'Job Center: 1 running'}
+    }, `
+      <div style="display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--border);padding-bottom:6px">
+        <span class="subtab active">Order Reconciliation.sql · app_db</span>
+        <span class="subtab">Query 2 · staging-pg</span>
+        <span class="subtab">Capacity Report · prod-mysql-01</span>
+        <div style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn sm primary">▶ Run Current (Ctrl+Enter)</button>
+          <button class="btn sm">All (F5)</button>
+          <button class="btn sm">Format (Shift+Alt+F)</button>
+          <button class="btn sm danger">■ Stop (Alt+Break)</button>
+        </div>
+      </div>
+      <div class="banner blue">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="chip blue">@biz_detail_log</span>
+          <span>channel_id: <strong class="mono">101</strong></span>
+          <span>start_date: <strong class="mono">20261201</strong></span>
+          <span>end_date: <strong class="mono">20261207</strong></span>
+          <span class="chip ok">Matched 7 / 58,420 shards (0 uncreated skipped)</span>
+        </div>
+        <button class="btn sm">Expand UNION ALL</button>
+      </div>
+      <div class="code"><span class="cm">-- Order reconciliation: pending logs on channel 101 over the past 7 days</span>
+<span class="ht">/*+ SHARD(channel_id=101, start_date=20261201, end_date=20261207) */</span>
+<span class="kw">SELECT</span> id, channel_id, status, amount, created_at, note
+<span class="kw">FROM</span> <span class="fn">@biz_detail_log</span>
+<span class="kw">WHERE</span> status = <span class="st">'pending'</span> <span class="kw">ORDER BY</span> id <span class="kw">DESC</span> <span class="kw">LIMIT</span> <span class="nm">200</span>;</div>
+      <div class="card" style="flex:1;min-height:0">
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="subtab active">Result 1 (200 rows · 7-shard merge · 64ms)</span>
+          <span class="subtab">Messages</span><span class="subtab">Execution Plan</span>
+          <div style="margin-left:auto;display:flex;gap:6px"><button class="btn sm">Keyset Next Page (id &lt; 10038)</button><button class="btn sm">Stream Export…</button></div>
+        </div>
+        <table class="tbl mono">
+          <thead><tr><th>#</th><th>_shard_table</th><th>id (PK)</th><th>status</th><th>amount (decimal 12,2)</th><th>created_at</th><th>note</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td style="color:var(--accent-text)">biz_detail_log_101_20261207</td><td>90071992547410086</td><td>pending</td><td>128.50</td><td>2026-12-07 09:41:12</td><td>First-order promo</td></tr>
+            <tr><td>2</td><td style="color:var(--accent-text)">biz_detail_log_101_20261207</td><td>90071992547410085</td><td class="edit-cell">refunded (was pending)</td><td>640.00</td><td>2026-12-07 09:40:55</td><td style="color:var(--dim);font-style:italic">NULL</td></tr>
+            <tr><td>3</td><td style="color:var(--accent-text)">biz_detail_log_101_20261206</td><td>90071992547410079</td><td>pending</td><td class="sel-cell">256.00</td><td>2026-12-06 23:58:03</td><td>Nightly batch</td></tr>
+            <tr><td>4</td><td style="color:var(--accent-text)">biz_detail_log_101_20261206</td><td>90071992547410077</td><td>pending</td><td class="sel-cell">99.90</td><td>2026-12-06 22:10:47</td><td style="color:var(--dim);font-style:italic">NULL</td></tr>
+            <tr><td>5</td><td style="color:var(--accent-text)">biz_detail_log_101_20261206</td><td>90071992547410071</td><td>pending</td><td class="sel-cell">668.60</td><td>2026-12-06 18:22:31</td><td>Large-amount review</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+  },
+  {
+    id:'W02', group:'g1', tag:'up', title:'Ctrl+P Quick Jump & DBA Command Palette (Variables & Diagnostic Commands)',
+    desc:'7 search scope pills (including System Variables & > Diagnostic Commands); right-side object detail supports Ctrl+I / Alt+F1 dual shortcuts to open Inspector',
+    render: () => `<div class="app-frame"><div class="modal-bg"><div class="modal-shell" style="max-width:900px">
+      <div class="topbar" style="height:48px">
+        ${svg('search',16)}
+        <input class="nav-search" style="flex:1;border:0;background:transparent;font-size:14px" value="biz_detail_log">
+        <span class="chip">9 results · 7 ms (SQLite FTS5)</span>
+      </div>
+      <div style="padding:10px 14px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap">
+        <span class="subtab active">All</span><span class="subtab">Table Groups</span><span class="subtab">Physical Shards</span><span class="subtab">Columns</span><span class="subtab">System Variables</span><span class="subtab">&gt; Diagnostic Commands</span><span class="subtab">Recent</span>
+      </div>
+      <div class="split-asym" style="padding:14px;gap:14px">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div style="font-size:11px;color:var(--muted)">Logical Table Groups</div>
+          <div class="exp-row sel" style="padding:8px;border:1px solid var(--accent-border)"><span class="nm mono">@biz_detail_log</span><span class="chip blue">58,420 shards</span><span class="kbd">Enter</span></div>
+          <div style="font-size:11px;color:var(--muted);margin-top:4px">Physical Shards (Top 3 / 8 matches)</div>
+          <div class="exp-row"><span class="nm mono">biz_detail_log_101_20261207</span><span class="mt">app_db</span></div>
+          <div class="exp-row"><span class="nm mono">biz_detail_log_102_20261207</span><span class="mt">app_db</span></div>
+          <div style="font-size:11px;color:var(--muted);margin-top:4px">&gt; DBA Diagnostic Commands &amp; Variables</div>
+          <div class="exp-row"><span class="nm">&gt; Inspect schema drift for current group (@biz_detail_log)</span><span class="kbd">Ctrl+⇧+I</span></div>
+          <div class="exp-row"><span class="nm">&gt; Open Session &amp; Lock Blocking War Room</span><span class="kbd">Ctrl+⇧+M</span></div>
+          <div class="exp-row"><span class="nm mono">innodb_lock_wait_timeout (Global Variable)</span><span class="mt">50 s</span></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>@biz_detail_log</span><span class="chip blue">Rule Pack v2</span></div>
+          <div style="font-size:12px;color:var(--muted)">Template: <span class="mono">~_{channel_id:0}_{created_at:yyyyMMdd}</span><br>Physical shards: <strong class="mono">58,420 tables</strong> · Representative <span class="mono">biz_detail_log_101_20261207</span></div>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+            <button class="btn primary" style="justify-content:space-between"><span>New Query: SELECT Top 200 Rows</span><span class="kbd" style="color:#fff;border-color:rgba(255,255,255,.3)">Ctrl+Enter</span></button>
+            <button class="btn" style="justify-content:space-between"><span>Schema &amp; DBA Perspective (Object Inspector)</span><span class="kbd">Ctrl+I / Alt+F1</span></button>
+            <button class="btn" style="justify-content:space-between"><span>Inspect Group Shard Drift</span><span class="kbd">Ctrl+⇧+I</span></button>
+            <button class="btn" style="justify-content:space-between"><span>View Capacity &amp; Intra-Group Skew</span><span class="kbd">Alt+C</span></button>
+          </div>
+        </div>
+      </div>
+    </div></div></div>`
+  },
+  {
+    id:'W03', group:'g1', title:'4-Engine Connection Manager (MySQL / PostgreSQL / SQLite / MongoDB)',
+    desc:'Left pane grouped by PROD / STAGING / DEV / LOCAL; right pane switches config per engine with SSH tunnel, OS keychain, and dual-layer read-only iron gate',
+    render: () => `<div class="app-frame"><div class="modal-bg"><div class="modal-shell">
+      <div class="topbar" style="justify-content:space-between"><strong>Connection Manager (6 saved connections · Secrets stored only in OS Keychain / AES-256-GCM Vault)</strong><button class="btn sm">✕</button></div>
+      <div class="body-row" style="padding:14px;gap:14px">
+        <aside class="explorer" style="border:1px solid var(--border);border-radius:8px;width:270px">
+          <div style="display:flex;gap:6px;margin-bottom:6px"><button class="btn sm primary" style="flex:1">+ New Connection</button><button class="btn sm">Import/Export</button></div>
+          <div class="exp-row sel"><span class="chip danger">PROD</span><span class="nm mono">prod-mysql-01</span><span class="mt">MySQL</span></div>
+          <div class="exp-row"><span class="chip danger">PROD</span><span class="nm mono">core-pg-primary</span><span class="mt">PG 16</span></div>
+          <div class="exp-row"><span class="chip danger">PROD</span><span class="nm mono">prod-mongo-rs0</span><span class="mt">Mongo</span></div>
+          <div class="exp-row"><span class="chip warn">STG</span><span class="nm mono">staging-pg</span><span class="mt">PG 16</span></div>
+          <div class="exp-row"><span class="chip ok">DEV</span><span class="nm mono">local-mysql</span><span class="mt">MySQL</span></div>
+          <div class="exp-row"><span class="chip">LOC</span><span class="nm mono">app_20261208.db</span><span class="mt">SQLite</span></div>
+        </aside>
+        <div class="main" style="padding:0;gap:10px">
+          <div class="card">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="color:var(--muted);width:105px">Database Engine</span>
+              <span class="subtab active">MySQL / MariaDB</span><span class="subtab">PostgreSQL</span><span class="subtab">SQLite</span><span class="subtab">MongoDB</span>
+            </div>
+            <div class="split-2">
+              <div><span style="color:var(--muted);font-size:11.5px">Connection Name</span><div class="code" style="padding:6px 10px">prod-mysql-01</div></div>
+              <div><span style="color:var(--muted);font-size:11.5px">Host : Port</span><div class="code" style="padding:6px 10px">192.0.2.41 : 3306</div></div>
+              <div><span style="color:var(--muted);font-size:11.5px">Username &amp; Keychain Credential</span><div class="code" style="padding:6px 10px">ro_auditor · •••••••• (Windows Credential Manager)</div></div>
+              <div><span style="color:var(--muted);font-size:11.5px">Default DB / Rule Pack</span><div class="code" style="padding:6px 10px">app_core · team-sharding-pack.yaml</div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-hdr"><span>Environment Isolation, Read-Only Gate &amp; SSH Bastion</span><span class="chip danger">PROD Production</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <span class="chip danger">● PROD (Write requires connection name)</span><span class="chip">○ STAGING</span><span class="chip">○ DEV</span><span class="chip">○ LOCAL</span>
+            </div>
+            <div class="banner ok"><span>✓ Session-level read-only enabled (SET SESSION TRANSACTION READ ONLY) + Go lexer top-level guard</span><span class="chip ok">Dual-Layer Protection</span></div>
+            <div class="banner blue"><span>SSH Tunnel active: bastion@198.51.100.2:22 (Ed25519 private key in-memory forwarding, no local port bound)</span><span class="chip blue">TLS: Preferred</span></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="chip ok">✓ Connection probe passed · MySQL 8.4.2 · Read-only account</span>
+            <div style="display:flex;gap:8px"><button class="btn">Test Connection</button><button class="btn primary">Save &amp; Connect</button></div>
+          </div>
+        </div>
+      </div>
+    </div></div></div>`
+  },
+  {
+    id:'W04', group:'g1', title:'Cross-Shard Execution Plan & Messages (EXPLAIN ANALYZE Operator Cost Bars & Batch Index DDL)',
+    desc:'7-shard fan-out latency comparison, per-operator self-time ratio bars, ×12 cardinality misestimate warning, and one-click batch CREATE INDEX DDL for matched shards',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_db'},
+      rail:'database',
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_db',extra:'Fan-out 7 shards · Total 128 ms'}
+    }, `
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="subtab">Result 1</span><span class="subtab">Messages (1 tip)</span><span class="subtab active">Execution Plan (EXPLAIN ANALYZE)</span>
+        <div style="margin-left:auto;display:flex;gap:6px"><button class="btn sm">Estimate EXPLAIN</button><button class="btn sm primary">Actual ANALYZE</button><button class="btn sm">Raw JSON</button></div>
+      </div>
+      <div class="banner warn"><span>Fan-out 7 shards · Slowest shard <strong class="mono">biz_detail_log_101_20261207 (61 ms)</strong> · Fastest 9 ms · K-way merge 2.1 ms</span><span class="chip warn">Full Table Scan Detected</span></div>
+      <div class="split-asym" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>Operator Time Tree (Slowest shard biz_detail_log_101_20261207)</span><span class="mono" style="color:var(--muted)">61.0 ms</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Operator</th><th>Self Time</th><th>Actual / Est Rows</th><th>Diagnostics</th></tr></thead>
+            <tbody>
+              <tr><td>Limit (200 rows)</td><td>0.06 ms</td><td>200 / 200</td><td><span class="chip ok">Normal</span></td></tr>
+              <tr><td>Sort (id DESC · filesort)</td><td style="color:var(--warn)">18.4 ms (30%)</td><td>18,240 / 1,520</td><td><span class="chip warn">In-Memory Sort</span></td></tr>
+              <tr><td>Filter (status='pending')</td><td>0.9 ms (1%)</td><td>18,240 / 1,520</td><td><span class="chip warn">Est. Skew ×12</span></td></tr>
+              <tr class="hl"><td>Table scan (Full Table Scan)</td><td style="color:var(--danger)">41.7 ms (68%)</td><td>1,204,331 / 1.18M</td><td><span class="chip danger">No Usable Index</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card warn-box">
+          <div class="card-hdr"><span>Diagnostics &amp; Batch Shard Index Advisor</span><span class="chip danger">Full Scan 1.2M Rows</span></div>
+          <div style="font-size:12px;color:var(--text-2)">The WHERE column <span class="mono">status</span> and sort column lack a composite index, triggering filesort and a full table scan. Recommended composite index for the 7 matched shards:</div>
+          <div class="code"><span class="kw">ALTER TABLE</span> biz_detail_log_101_20261207
+  <span class="kw">ADD INDEX</span> idx_status_created (status, created_at),
+  <span class="ht">ALGORITHM=INPLACE, LOCK=NONE</span>;</div>
+          <div style="display:flex;gap:8px;margin-top:auto"><button class="btn sm">Copy Single-Table SQL</button><button class="btn sm primary">Batch Generate DDL for 7 Matched Shards…</button></div>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'W05', group:'g1', tag:'up', title:'Safe Editing, 5 Pre-Flight Checks & 4-Tier Risk Confirmation Dialog',
+    desc:'Aligned with 30-safety.md: explicit staged edits + 5 pre-flight checks (incl. lock_timeout=5s) + PROD destructive dual-input (connection + object) & hard reject without WHERE',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-ops',ver:'MySQL 8.4.2',db:'app_db',badge:'Read-Write · PROD Guard Active',badgeCls:'danger'},
+      rail:'database',
+      sb:{env:'PROD',conn:'prod-mysql-ops',ver:'MySQL 8.4.2',db:'app_db',mode:'Read-Write · Manual Write Review'}
+    }, `
+      <div class="banner blue"><span>Safe Edit Flow: 1 Double-click cell to stage (yellow) → 2 Generate UPDATE (PK → UK → manual WHERE) → 3 Five pre-flight checks → 4 Execute in TX asserting RowsAffected ≤ 1</span><span class="chip danger">PROD Write Without WHERE Rejected</span></div>
+      <div class="split-2">
+        <div class="card">
+          <div class="card-hdr"><span>Staged Changes Pending Commit (3)</span><button class="btn sm danger">Discard All</button></div>
+          <div class="code"><span class="cm">-- [1] Primary key id lookup (low-risk single-row update)</span>
+<span class="kw">UPDATE</span> biz_detail_log_101_20261207 <span class="kw">SET</span> status = <span class="st">'refunded'</span> <span class="kw">WHERE</span> id = <span class="nm">90071992547410085</span>;
+<span class="cm">-- [2] Unique key biz_no fallback lookup</span>
+<span class="kw">UPDATE</span> biz_detail_log_101_20261206 <span class="kw">SET</span> note = <span class="st">'Manual review'</span> <span class="kw">WHERE</span> biz_no = <span class="st">'ORD20261206991'</span>;
+<span class="cm">-- [3] Keyless table audit_log_no_pk_20261207 → requires manual WHERE before execution</span>
+<span class="kw">UPDATE</span> audit_log_no_pk_20261207 <span class="kw">SET</span> status = <span class="st">'ok'</span> <span class="kw">WHERE</span> <span class="ht">/* Enter exact WHERE condition manually */</span>;</div>
+        </div>
+        <div class="card danger-box">
+          <div class="card-hdr"><span>PROD Destructive Dual-Input Confirmation &amp; 5 Pre-Flight Checks</span><span class="chip danger">DESTRUCTIVE</span></div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-size:11.5px">
+            <div class="banner ok" style="padding:5px 8px"><span>1. Affected Rows Pre-Check: 1 row (≤ 1s)</span></div>
+            <div class="banner ok" style="padding:5px 8px"><span>2. Lock Holders: No blocking MDL / long TX</span></div>
+            <div class="banner blue" style="padding:5px 8px"><span>3. Lock Timeout Injection: lock_wait_timeout = 5s</span></div>
+            <div class="banner warn" style="padding:5px 8px"><span>4. Primary Size 1.8 GB · Repl Lag 0.2 s</span></div>
+          </div>
+          <div style="font-size:12px;color:var(--text-2);margin-top:4px">Example destructive action (<span class="mono">DROP PARTITION p20260901</span>): must enter <strong>Connection Name</strong> and <strong>Object Name</strong></div>
+          <div class="split-2">
+            <div class="code" style="padding:6px 8px">Enter Connection Name: prod-mysql-ops</div>
+            <div class="code" style="padding:6px 8px">Enter Object Name: p20260901</div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn">Cancel</button><button class="btn danger">Confirm &amp; Execute with Audit Log</button></div>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'W06', group:'g1', tag:'up', title:'Design Spec, Dual-Theme Tokens & Unified Keybinding Matrix',
+    desc:'Aligned with Dark/Light CSS variables, environment isolation colors, code fonts & syntax palette, plus SSMS keymap + DBA shortcuts (incl. Ctrl+I / Alt+F1)',
+    render: () => `<div class="app-frame" style="padding:16px 20px;gap:14px">
+      <div class="main-hdr"><h3>TableFold Design Spec · Tokens &amp; Unified Keybindings (Dark / Light Themes)</h3><span class="chip blue">styles.css + 40-ui-pages.md §4</span></div>
+      <div class="split-2">
+        <div class="card">
+          <div class="card-hdr"><span>Core Semantic Palette &amp; Environment Isolation Colors</span><span class="chip">Inter + JetBrains Mono + Noto Sans SC</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Token</th><th>Dark Default</th><th>Light</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td>--bg / --panel</td><td>#0E1116 / #151A21</td><td>#FFFFFF / #F6F7F9</td><td>Canvas / Sidebar &amp; Toolbar</td></tr>
+              <tr><td>--accent / --selected</td><td>#2563EB / #1B2A44</td><td>#2563EB / #DBE7FF</td><td>Primary Button / Selected Row</td></tr>
+              <tr><td>PROD / STAGING</td><td style="color:var(--danger)">#FF9592 / #FFC56B</td><td style="color:#B4232A">#B4232A / #8A5A00</td><td>Env Isolation (Cannot Disable)</td></tr>
+              <tr><td>DEV / LOCAL</td><td style="color:var(--ok)">#6BE0A3 / #C9D1DC</td><td style="color:#17663F">#17663F / #4B5563</td><td>Dev / Local DB</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Keybinding Matrix (SSMS Conventions + Multi-Engine DBA Extensions)</span><span class="chip ok">WebView2 intercepts F5/Ctrl+P</span></div>
+          <table class="tbl">
+            <thead><tr><th>Action</th><th>SSMS</th><th>TableFold Keybinding</th></tr></thead>
+            <tbody>
+              <tr><td>Execute selected / statement at cursor</td><td class="mono">F5 / Ctrl+E</td><td class="mono">F5 / Ctrl+E / Ctrl+Enter</td></tr>
+              <tr><td>Cancel running statement</td><td class="mono">Alt+Break</td><td class="mono">Alt+Break (KILL / pg_cancel / killOp)</td></tr>
+              <tr><td>Inspect object schema &amp; DBA view</td><td class="mono">Alt+F1</td><td class="mono" style="color:var(--accent-text)">Ctrl+I / Alt+F1 (Dual-key)</td></tr>
+              <tr><td>Inspect logical table group schema drift</td><td class="mono">—</td><td class="mono" style="color:var(--accent-text)">Ctrl+Shift+I</td></tr>
+              <tr><td>Open Session &amp; Lock War Room</td><td class="mono">—</td><td class="mono" style="color:var(--accent-text)">Ctrl+Shift+M</td></tr>
+              <tr><td>Global Jump / Command Palette</td><td class="mono">—</td><td class="mono" style="color:var(--accent-text)">Ctrl+P / Ctrl+Shift+P</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>`
+  },
+  {
+    id:'W07', group:'g1', tag:'new', title:'Sharding & Bucketing Rule Pack Workbench v2 (CatalogDiff Drift + Mongo Bucketing + Routing Sandbox)',
+    desc:'Showcases sharding-rules.md v2 concise template syntax (~_{user_id % 128:000}, Mongo daily bucketed collections), catalog drift Diff banner, and online routing sandbox',
+    render: () => shell({
+      top:{env:'STAGING',conn:'staging-mysql',ver:'MySQL 8.4.2',db:'app_core',badge:'Rule Pack Synced: team-pack.yaml',badgeCls:'blue'},
+      rail:'route',
+      sb:{env:'STAGING',conn:'staging-mysql',ver:'MySQL 8.4.2',db:'app_core',extra:'Rule Pack v2 · 4 SQL rules + 1 Mongo bucket'}
+    }, `
+      <div class="banner warn"><span>Remote catalog drift detected (CatalogFingerprint changed): 2 new physical shards (<span class="mono">biz_detail_log_101_20261208</span>, <span class="mono">app_logs_20261208</span>)</span><button class="btn sm warn">View Diff &amp; Incremental Sync…</button></div>
+      <div class="split-asym" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>team-sharding-pack.yaml (v2 Single-Line Template Syntax)</span><div style="display:flex;gap:6px"><button class="btn sm">Import .yaml</button><button class="btn sm primary">Validate &amp; Save</button></div></div>
+          <div class="code" style="flex:1"><span class="kw">name</span>: team-sharding-pack
+<span class="kw">tables</span>:
+  <span class="cm"># 1. Modulo zero-padding: wallet_transactions_000 ~ 127</span>
+  <span class="fn">wallet_transactions</span>: <span class="st">~_{user_id % 128:000}</span>
+  <span class="cm"># 2. Slice extraction + multi-column fallback</span>
+  <span class="fn">biz_detail_log</span>: <span class="st">~_{channel_id:0}_{order_no[:8] | created_at:yyyyMMdd}</span>
+  <span class="cm"># 3. Separate physical prefix from logical table name</span>
+  <span class="fn">orders</span>: <span class="st">t_trade_order_{user_id % 64:00}</span>
+
+<span class="cm"># MongoDB daily bucketed collection folding &amp; routing (40-ui-pages / 13-mongodb)</span>
+<span class="kw">collections</span>:
+  <span class="fn">app_logs</span>: <span class="st">~_{ts:yyyyMMdd}</span></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Online Routing Test Sandbox (Intersects Local SQLite Existing Tables)</span><button class="btn sm primary">Test Route</button></div>
+          <div class="split-2">
+            <div><span style="font-size:11.5px;color:var(--muted)">Logical Table / Collection</span><div class="code" style="padding:6px 8px">@biz_detail_log</div></div>
+            <div><span style="font-size:11.5px;color:var(--muted)">Routing Params JSON</span><div class="code" style="padding:6px 8px">{ channel_id: 101, start: "20261205", end: "20261208" }</div></div>
+          </div>
+          <div class="banner ok"><span>✓ Routing resolved: 3 existing physical shards matched (1 uncreated empty table skipped)</span></div>
+          <div class="code"><span class="ht">Matched Physical Shards:</span>
+  1. biz_detail_log_101_20261205  (142 MB · est 1.1M rows)
+  2. biz_detail_log_101_20261206  (156 MB · est 1.2M rows)
+  3. biz_detail_log_101_20261207  (161 MB · est 1.3M rows)
+<span class="cm">Skipped missing shard: biz_detail_log_101_20261208</span></div>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'W08', group:'g1', tag:'new', title:'Capacity Overview, Logical Group Ranking & Intra-Group Shard Skew (Capacity v2 Primary Tab)',
+    desc:'On-demand lightweight snapshot primary tab: 4 overview KPIs, disk breakdown, 24h/7d trend, logical group size ranking, and expanded 6.8× hot shard skew comparison',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'},
+      rail:'pie',
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core',extra:'Last snapshot: 10:02 · 1.4s'}
+    }, `
+      <div class="main-hdr">
+        <h3>Capacity, Bloat &amp; Storage Insights · app_core</h3>
+        <div style="display:flex;gap:8px"><span class="subtab active">Logical Group Ranking &amp; Skew</span><span class="subtab">InnoDB &amp; Partitions (Engine-Specific)</span><span class="subtab">24h / 7d Growth Trend</span><button class="btn sm primary">↻ Collect Light Snapshot</button></div>
+      </div>
+      ${kpis([
+        ['Total DB Footprint (Data + Index)','412.6 GB','Data 298.4 GB · Index 114.2 GB'],
+        ['Reclaimable Fragmentation','38.2 GB (9.3%)','Top 1: metric_rollup_1m_007 (420 MB)'],
+        ['24h / 7d Capacity Growth','+1.4 / +8.9 GB','Current Binlog usage 24.6 GB'],
+        ['Hotspot Skew Alert Group','@orders_* (6.8×)','Max shard 1.84 GB vs Median 276 MB']
+      ])}
+      <div class="card" style="flex:1">
+        <div class="card-hdr"><span>Logical Table Group Storage Ranking (Expand Top 3 Intra-Group Skew &amp; Lock-Free Reclaim SQL)</span><span class="chip ok">Metadata stats only · Zero full scans</span></div>
+        <table class="tbl mono">
+          <thead><tr><th>Logical Group</th><th>Physical Shards</th><th>Est. Rows</th><th>Total Size (Data+Idx)</th><th>Intra-Group Skew</th><th>Notes / Maintenance</th></tr></thead>
+          <tbody>
+            <tr class="hl"><td>▾ @orders_*</td><td>128</td><td>241M</td><td>142.8 GB</td><td style="color:var(--danger)">6.8× (Hot!)</td><td><button class="btn sm">Copy INPLACE Reclaim SQL</button></td></tr>
+            <tr><td style="padding-left:22px;color:var(--accent-text)">└ orders_007 (Max)</td><td>1</td><td>14.2M</td><td>1.84 GB</td><td>+566%</td><td style="color:var(--muted)">Heavy tenant channel=7 skew</td></tr>
+            <tr><td style="padding-left:22px">└ orders_064 (Median)</td><td>1</td><td>1.82M</td><td>276 MB</td><td>1.0×</td><td style="color:var(--muted)">Median shard baseline</td></tr>
+            <tr><td>▸ @biz_detail_log_*</td><td>58,420</td><td>1.84B</td><td>186.2 GB</td><td style="color:var(--ok)">1.4×</td><td>Balanced</td></tr>
+            <tr><td>▸ @metric_rollup_1m_*</td><td>128</td><td>92M</td><td>42.1 GB</td><td style="color:var(--warn)">2.9×</td><td>420 MB reclaimable fragmentation</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+  },
+  {
+    id:'W09', group:'g1', tag:'new', title:'Query History (Password Redacted), Snippets Sidebar & Manual TX Control Bar',
+    desc:'Demonstrates retained braces Snippets & Query History panel (passwords auto-redacted to ***), plus Manual Commit TX timer bar and COMMIT/ROLLBACK',
+    render: () => shell({
+      top:{env:'DEV',conn:'local-mysql',ver:'MySQL 8.4.2',db:'app_core',badge:'Manual Transaction Mode (Manual TX)',badgeCls:'warn'},
+      rail:'braces',
+      exp:{title:'Snippets &amp; Query History (Redacted)',rows:[
+        {ic:'★',n:'Keyset Cursor Pagination Template',b:'SQL',bc:'blue'},
+        {ic:'★',n:'@logical_table Cross-Shard Aggregation',b:'SHARD',bc:'blue'},
+        {ic:'★',n:'PG MVCC Dead Tuple Quick Check',b:'PG'},
+        {ic:' ',n:'--- Recent History (SQLite) ---',m:'Redacted'},
+        {ic:'✓',n:"ALTER USER 'app' IDENTIFIED '***'",m:'12ms',sel:true},
+        {ic:'✓',n:'SELECT * FROM @orders LIMIT 200',m:'48ms'},
+        {ic:'✕',n:'DELETE FROM orders_001 (Blocked)',m:'PROD'},
+      ]},
+      sb:{env:'DEV',conn:'local-mysql',ver:'MySQL 8.4.2',db:'app_core',mode:'Manual Commit · Active TX',extra:'Uncommitted TX prompts mandatory rollback check before closing tab'}
+    }, `
+      <div class="banner warn">
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="chip warn">● TX Active</span>
+          <strong class="mono">Sticky session backend_id = 4821 · Duration 01:42</strong>
+          <span>2 rows updated (visible only in current tab until commit; tab-isolated)</span>
+        </div>
+        <div style="display:flex;gap:8px"><button class="btn sm primary">✓ COMMIT</button><button class="btn sm danger">↺ ROLLBACK</button></div>
+      </div>
+      <div class="code" style="flex:1"><span class="cm">-- From snippet: safe manual TX single-row amount fix (auto-rollbacks on tab close by default if uncommitted)</span>
+<span class="kw">BEGIN</span>;
+<span class="kw">UPDATE</span> <span class="fn">orders_007</span> <span class="kw">SET</span> amount = <span class="nm">199.00</span> <span class="kw">WHERE</span> id = <span class="nm">90071992547410086</span>;
+<span class="kw">SELECT</span> id, amount <span class="kw">FROM</span> <span class="fn">orders_007</span> <span class="kw">WHERE</span> id = <span class="nm">90071992547410086</span>;
+
+<span class="cm">-- Query history redaction example:</span>
+<span class="cm">-- ALTER USER 'app_ro'@'10.%' IDENTIFIED BY '***';</span></div>
+    `)
+  },
+  {
+    id:'W10', group:'g1', tag:'new', title:'Global Long-Running Job Center (JobCenter), ChangePlanBar & Capability Degradation',
+    desc:'Completes 01-engine §2/§5/§6 & 40-ui §1.3: CapabilityManifest partial amber banner, none disabled explanation, bottom ChangePlanBar, and status-bar JobCenter',
+    render: () => shell({
+      top:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'billing',badge:'Capabilities: Partial',badgeCls:'warn'},
+      rail:'activity',
+      sb:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'billing',jobs:'Job Center: 2 running · 1 done'}
+    }, `
+      <div class="banner warn">
+        <span>⚠ Capability partial: <strong class="mono">monitor.topSql</strong> — <span class="mono">pg_stat_statements</span> is installed but missing from <span class="mono">shared_preload_libraries</span></span>
+        <button class="btn sm warn">Copy Fix Steps (SHOW/ALTER SYSTEM)</button>
+      </div>
+      <div class="subtabs">
+        <span class="subtab active">Active Sessions (42)</span><span class="subtab">Lock Blocking Tree (2)</span>
+        <span class="subtab">Top SQL Summary (partial)</span>
+        <span class="subtab disabled" title="none: Current account lacks pg_read_all_stats privilege, or MySQL-only recent deadlock">Recent Deadlock [none: MySQL Only]</span>
+      </div>
+      <div class="card" style="flex:1">
+        <div class="card-hdr"><span>Global Long-Running Job Center (JobCenter — persists in background across view or tab switches)</span><span class="chip blue">SSE / Wails job:progress</span></div>
+        <table class="tbl">
+          <thead><tr><th>Job ID</th><th>Type</th><th>Target Connection / Scope</th><th>Progress</th><th>Status / Action</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">job_9f1a</td><td><span class="chip blue">shardAudit</span></td><td class="mono">prod-mysql-01 · @orders_* (60,000 tables)</td><td style="width:220px"><div class="bar-track"><div style="width:68%;background:var(--accent-hi)"></div></div><span class="mono" style="font-size:11px">68% (82/120 batches)</span></td><td><button class="btn sm danger">Cancel Job</button></td></tr>
+            <tr><td class="mono">job_9e80</td><td><span class="chip warn">dbstat</span></td><td class="mono">shop_dev.db · main (1.4 GB)</td><td><div class="bar-track"><div style="width:45%;background:var(--warn)"></div></div><span class="mono" style="font-size:11px">45% · 160k pages read</span></td><td><button class="btn sm danger">Cancel Job</button></td></tr>
+            <tr><td class="mono">job_9d02</td><td><span class="chip ok">vacuumInto</span></td><td class="mono">shop_dev.db → /backup/compact.db</td><td><span class="chip ok">Completed · quick_check OK</span></td><td><button class="btn sm">View Last 500 Log Lines</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+      ${changeBar('Add missing idx_user_created to 3 drifted shards','3 steps · INPLACE, LOCK=NONE each','Low-Risk Write · Non-blocking','DROP INDEX rollback script available')}
+    `)
+  },
+
+  // ================= GROUP 2: D01 - D08, D22 =================
+  {
+    id:'D01', group:'g2', tag:'up', title:'D01 Multi-Engine Shell & 4-Engine Object Tree (CatalogNode + Capability-Driven Context Menu)',
+    desc:'Unified object tree showing MySQL folding, PG 3-tier & partition subtree, SQLite attached DB & FTS5 shadow folding, MongoDB collection badges & GridFS buckets, with disabled items greyed + reasoned',
+    render: () => shell({
+      top:{env:'PROD',conn:'4 Engine Connections Online',ver:'MySQL / PG / SQLite / Mongo',db:'CatalogNode Unified Model',badge:'Capability-Driven',badgeCls:'blue'},
+      rail:'layers',
+      exp:{title:'4-Engine Object Tree (v2)',rows:[
+        {ic:'▾',n:'PROD · prod-mysql-01',b:'MySQL'},
+        {ic:'▾',n:'@orders_*',b:'Rule',bc:'blue',m:'128',d:1,sel:true},
+        {ic:'▾',n:'PROD · core-pg-16',b:'PG'},
+        {ic:'▾',n:'billing → public',m:'3-tier',d:1},
+        {ic:'▸',n:'orders_part',b:'Part 24',bc:'blue',d:2},
+        {ic:'▾',n:'LOCAL · app.db',b:'SQLite'},
+        {ic:'▸',n:'orders',b:'STRICT',bc:'ok',d:1},
+        {ic:'▸',n:'fts_docs (+4 shadow)',b:'FTS5',d:1},
+        {ic:'▾',n:'PROD · mongo-rs0',b:'Mongo'},
+        {ic:' ',n:'iot_events',b:'TS',bc:'blue',d:1},
+        {ic:' ',n:'media_bucket (GridFS)',b:'Bucket',d:1},
+      ]},
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'4 Engines',db:'app_core',jobs:'Job Center: Idle'}
+    }, `
+      <div class="split-2" style="flex:1;align-items:start">
+        <div class="card">
+          <div class="card-hdr"><span>Right-Click Context Menu · @orders_* (driven by Capabilities)</span><span class="chip blue">Actions[]</span></div>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <div class="exp-row sel"><span class="nm">Schema &amp; DBA Perspective (Object Inspector)</span><span class="kbd">Ctrl+I / Alt+F1</span></div>
+            <div class="exp-row"><span class="nm">★ Inspect Group Schema Drift (128 shards)</span><span class="kbd">Ctrl+Shift+I</span></div>
+            <div class="exp-row"><span class="nm">Generate Script (SHOW CREATE / pg_get_def / createCollection) ›</span></div>
+            <div class="exp-row"><span class="nm">Capacity &amp; Intra-Group Shard Skew</span><span class="kbd">Alt+C</span></div>
+            <div class="exp-row" style="opacity:.45"><span class="nm">Lock Blocking Tree (Account lacks PROCESS privilege — greyed, not hidden)</span><span class="chip danger">none</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>4-Engine Catalog Folding Rules &amp; Badge Spec</span><span class="chip">catalog_nodes + FTS5</span></div>
+          <table class="tbl">
+            <thead><tr><th>Engine</th><th>Engine-Specific Hierarchy / Folding</th><th>Badge Examples</th></tr></thead>
+            <tbody>
+              <tr><td>MySQL</td><td>Suffix regex + YAML v2 folding for 60k tables</td><td><span class="chip blue">Rule</span> <span class="chip">Part 32</span></td></tr>
+              <tr><td>PostgreSQL</td><td><span class="mono">db → schema → object</span> + declarative partitions nested under parent</td><td><span class="chip blue">Part 24</span> <span class="chip">MatView</span> <span class="chip">FDW</span></td></tr>
+              <tr><td>SQLite</td><td><span class="mono">PRAGMA table_list</span> folds virtual shadow tables by <span class="mono">type='shadow'</span></td><td><span class="chip ok">STRICT</span> <span class="chip">WITHOUT ROWID</span> <span class="chip">FTS5</span></td></tr>
+              <tr><td>MongoDB</td><td>Merged <span class="mono">GridFS (.files+.chunks)</span> bucket + collapsed <span class="mono">system.*</span></td><td><span class="chip blue">Sharded</span> <span class="chip blue">TS</span> <span class="chip warn">Capped</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D02', group:'g2', title:'D02 Multi-Engine Connection Forms (SQLite Non-Empty WAL Check & Mongo Topology ReadPref)',
+    desc:'Aligned with 12-sqlite.md §1 (pre-immutable WAL check & ATTACH limit 10) and 13-mongodb.md §1 (maxStalenessSeconds ≥ 90s & SRV internal DNS hint)',
+    render: () => `<div class="app-frame" style="padding:16px 20px;gap:14px">
+      <div class="main-hdr"><h3>New Connection · SQLite &amp; MongoDB Dedicated Config Panels</h3><span class="chip">MySQL / PG forms reuse W03</span></div>
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>SQLite Connection Config</span><span class="chip">LOCAL · pure-Go modernc</span></div>
+          <div class="code" style="padding:6px 10px">Primary DB File: /data/snapshots/app_20261208.db  [Browse…]</div>
+          <div style="font-size:12px;display:flex;flex-direction:column;gap:4px">
+            <div>● <strong>Read-Only Immutable Snapshot</strong> (<span class="mono">mode=ro&amp;immutable=1</span>) — Lock-free, zero -wal/-shm writes</div>
+            <div>○ Read-Only (<span class="mono">mode=ro</span>) — Sees committed WAL · ○ Read-Write (<span class="mono">busy_timeout=5000, foreign_keys=ON</span>)</div>
+          </div>
+          <div class="banner warn" style="flex-direction:column;align-items:flex-start">
+            <strong>⚠ Non-empty sidecar detected: app_20261208.db-wal (18.4 MB)</strong>
+            <span>Snapshot contains uncheckpointed transactions; immutable mode may not see them.</span>
+            <div style="display:flex;gap:6px"><button class="btn sm primary">Copy to Temp Dir &amp; Open Read-Only</button><button class="btn sm">Open Immutable Anyway (Flag Missing WAL)</button></div>
+          </div>
+          <div class="code" style="padding:6px 10px">ATTACH Databases (max 10): archive → /data/archive_2025.db (mode=ro)</div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>MongoDB Topology Config</span><span class="chip danger">PROD · mongo-driver/v2</span></div>
+          <div style="display:flex;gap:6px"><span class="subtab active">Standard Host List / ReplicaSet</span><span class="subtab">SRV (mongodb+srv://)</span></div>
+          <div class="code" style="padding:6px 10px">Hosts: mongo-rs0-1:27017, mongo-rs0-2:27017   ReplicaSet: rs0</div>
+          <div class="split-2">
+            <div><span style="font-size:11.5px;color:var(--muted)">Default Read Preference</span><div class="code" style="padding:6px 8px">secondaryPreferred (PROD RO default)</div></div>
+            <div><span style="font-size:11.5px;color:var(--muted)">maxStalenessSeconds (min ≥ 90s)</span><div class="code" style="padding:6px 8px">120 s (Validated ≥ 90)</div></div>
+          </div>
+          <div class="banner blue"><span>Tip: mongodb+srv:// resolves DNS SRV locally; if records are internal-DNS only, use a host list over SSH forwarding.</span></div>
+          <div style="margin-top:auto;display:flex;justify-content:space-between"><span class="chip ok">✓ Detected: ReplicaSet rs0 (Primary + 2 Secondary)</span><button class="btn sm primary">Save Connection</button></div>
+        </div>
+      </div>
+    </div>`
+  },
+  {
+    id:'D03', group:'g2', title:'D03 Object Inspector · 60,000-Shard Group Schema Drift Inspection',
+    desc:'Aligned with 20-cross-engine.md §1: server-side _T_ placeholder column/index fingerprints, representative/majority baseline toggle, additive-only fixes without auto-dropping extras, bottom ChangePlanBar',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'},
+      rail:'layers',
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'}
+    }, `
+      <div class="main-hdr">
+        <h3>@orders_* · 128 Physical Shards · Representative orders_000 (InnoDB · utf8mb4_0900_ai_ci)</h3>
+        <div style="display:flex;gap:6px"><span class="chip">Baseline: Representative orders_000 | Majority</span><button class="btn sm primary">↻ Re-Inspect (Concurrency=4)</button></div>
+      </div>
+      <div class="subtabs">
+        <span class="subtab">Columns (18)</span><span class="subtab">Indexes &amp; Hits (5)</span><span class="subtab">Partitions / Storage</span><span class="subtab">FKs / Triggers</span><span class="subtab">Native DDL</span><span class="subtab active">★ Shard Drift Inspection (3 anomalies)</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+        <div class="card" style="border-color:var(--ok-border)"><div class="card-hdr"><span>Cluster A · Baseline (incl. orders_000)</span><span class="chip ok">125 tables</span></div><span class="mono" style="font-size:11.5px;color:var(--muted)">col_fp #a83f1c · idx_fp #71d0e2</span></div>
+        <div class="card warn-box"><div class="card-hdr"><span>Cluster B · Missing Index</span><span class="chip warn">2 tables</span></div><span class="mono" style="font-size:11.5px;color:var(--muted)">col_fp #a83f1c · idx_fp #5b20e7</span></div>
+        <div class="card danger-box"><div class="card-hdr"><span>Cluster C · Collation Drift</span><span class="chip danger">1 table</span></div><span class="mono" style="font-size:11.5px;color:var(--muted)">col_fp #c01d44 · idx_fp #71d0e2</span></div>
+      </div>
+      <div class="card" style="flex:1">
+        <div class="card-hdr"><span>Anomalous Shard Diff Details (Extra columns/indexes are reported only, never auto-dropped)</span><span class="chip">Physical table names auto-replaced with _T_ to avoid false positives</span></div>
+        <table class="tbl mono">
+          <thead><tr><th>Sel</th><th>Anomalous Shard</th><th>Cluster</th><th>Drift Type</th><th>Details</th><th>Remediation Plan</th></tr></thead>
+          <tbody>
+            <tr><td>☑</td><td style="color:var(--accent-text)">orders_094</td><td>Cluster B</td><td style="color:var(--warn)">Missing Index</td><td>Missing idx_user_created (user_id, created_at)</td><td style="color:var(--ok)">Add · INPLACE, LOCK=NONE</td></tr>
+            <tr><td>☑</td><td style="color:var(--accent-text)">orders_095</td><td>Cluster B</td><td style="color:var(--warn)">Missing Index</td><td>Missing idx_user_created (user_id, created_at)</td><td style="color:var(--ok)">Add · INPLACE, LOCK=NONE</td></tr>
+            <tr class="hl"><td>☐</td><td style="color:var(--danger)">orders_127</td><td>Cluster C</td><td style="color:var(--danger)">Collation Mismatch</td><td>remark is utf8mb4_general_ci (baseline 0900_ai_ci)</td><td style="color:var(--warn)">COPY rewrite · Unchecked by default (use gh-ost)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      ${changeBar('Add missing index on orders_094, orders_095','2 steps · INPLACE, LOCK=NONE','Low-Risk Online Index','DROP INDEX rollback available')}
+    `)
+  },
+  {
+    id:'D22', group:'g2', tag:'new', title:'D22 Object Inspector · Column Affinity Distribution, Index Governance & PG Partitioned 3-Step Lock-Free Index',
+    desc:'Completes 3 core inspector subtabs missing from D03: SQLite storage-class affinity distribution, PG zero-scan dual prerequisites & INVALID index repair, Mongo hide-then-drop, PG partitioned 3-step index plan',
+    render: () => shell({
+      top:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'billing'},
+      rail:'layers',
+      sb:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'billing'}
+    }, `
+      <div class="subtabs">
+        <span class="subtab">Columns (with SQLite Affinity)</span><span class="subtab active">Index Governance (PG / Mongo / MySQL)</span><span class="subtab">Partition Tree (PG 16)</span><span class="subtab">Native DDL</span>
+      </div>
+      <div class="split-2">
+        <div class="card">
+          <div class="card-hdr"><span>PG Index Health &amp; Partitioned Parent 3-Step Lock-Free Index</span><span class="chip warn">stats_reset 14 days ago (&gt; 7d valid)</span></div>
+          <div class="banner blue"><span>Note: idx_scan only tracks this primary node; verify read-only replicas are not using a zero-scan index before dropping!</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Index Name</th><th>idx_scan</th><th>Status</th><th>Governance Action</th></tr></thead>
+            <tbody>
+              <tr class="hl"><td>idx_orders_uid</td><td>0</td><td style="color:var(--danger)">INVALID (failed build remnant)</td><td><button class="btn sm danger">REINDEX CONCURRENTLY</button></td></tr>
+              <tr><td>idx_legacy_ref</td><td>0</td><td style="color:var(--warn)">Redundant (covered by idx_ref_uid prefix)</td><td><button class="btn sm">DROP INDEX CONCURRENTLY</button></td></tr>
+            </tbody>
+          </table>
+          <div class="code"><span class="cm">-- Partitioned parent does not support direct CONCURRENTLY; auto-generated 3-step plan:</span>
+<span class="kw">CREATE INDEX</span> idx_p_uid <span class="kw">ON ONLY</span> billing.orders_part(user_id);
+<span class="kw">CREATE INDEX CONCURRENTLY</span> idx_p01_uid <span class="kw">ON</span> billing.orders_p01(user_id);
+<span class="kw">ALTER INDEX</span> billing.idx_p_uid <span class="kw">ATTACH PARTITION</span> billing.idx_p01_uid;</div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>MongoDB Safe Index Drop (Hide → Drop) &amp; SQLite Column Affinity</span></div>
+          <div class="code" style="padding:8px 10px"><span class="cm">// Mongo index: idx_tmp_created (accesses.ops = 0 · since 2026-11-01)</span>
+1) <button class="btn sm warn">Hide Index First (collMod hidden: true)</button>  →  Observe no slow queries  →  2) <button class="btn sm danger">dropIndex</button></div>
+          <div class="card-hdr" style="margin-top:4px"><span>SQLite Storage Class Distribution (typeof sample 100k rows)</span><button class="btn sm">Open 12 TEXT-Drift Rows in Grid</button></div>
+          <div style="font-size:12px">Column <span class="mono">orders.amount</span> (Declared affinity <span class="chip">INTEGER</span>):</div>
+          <div class="bar-track" style="height:14px">
+            <div style="width:94%;background:var(--accent-hi)" title="INTEGER 94%"></div>
+            <div style="width:5%;background:var(--warn)" title="TEXT Drift 5%"></div>
+            <div style="width:1%;background:var(--dim)" title="NULL 1%"></div>
+          </div>
+          <div class="mono" style="font-size:11px;color:var(--muted)">94.0% INTEGER · <span style="color:var(--warn)">5.0% TEXT Drift (12 rows)</span> · 1.0% NULL</div>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D04', group:'g2', tag:'up', title:'D04 Mongo Schema Polymorphic Sampling & $jsonSchema Validator (With Pre-Deploy Non-Compliant Count)',
+    desc:'Adds 13-mongodb.md §5 pre-deploy countDocuments({$nor:[validator]}) non-compliant document check and validationLevel/Action settings',
+    render: () => shell({
+      top:{env:'STAGING',conn:'stg-rs0',ver:'MongoDB 8.0.4',db:'app',badge:'ReadPref: secondaryPreferred',badgeCls:'ok'},
+      rail:'layers',
+      sb:{env:'STAGING',conn:'stg-rs0',ver:'MongoDB 8.0.4',db:'app'}
+    }, `
+      <div class="subtabs"><span class="subtab active">Schema Polymorphic Sampling</span><span class="subtab">Indexes &amp; $indexStats (7)</span><span class="subtab">Collection Options</span><span class="subtab">Validator</span><span class="subtab">Native Script</span><span class="subtab">Bucket Drift Check</span></div>
+      <div class="banner ok"><span>$sample: 1,000 docs (&lt; 5% uses WiredTiger random cursor · 0.6s · constant-memory streaming stats)</span><button class="btn sm primary">↻ Re-Sample</button></div>
+      <div class="split-asym" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>Field Paths &amp; BSON Polymorphic Ratio (≥ 2 non-null types highlighted)</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Field Path</th><th>Presence</th><th>BSON Type Distribution</th><th>Top Values / Range</th></tr></thead>
+            <tbody>
+              <tr><td>_id</td><td>100%</td><td><span class="chip blue">100% objectId</span></td><td>6754f…</td></tr>
+              <tr><td>orderNo</td><td>100%</td><td><span class="chip ok">100% int64</span></td><td>900719925474…</td></tr>
+              <tr class="hl"><td>amount</td><td>100%</td><td><span class="chip warn">88% decimal128 · 10% double · 2% string ⚠</span></td><td>[0.01 .. 98420]</td></tr>
+              <tr><td>shipping.tier</td><td>92%</td><td><span class="chip warn">80% string · 12% null · 8% missing</span></td><td>STANDARD (62%)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>$jsonSchema Validator Draft &amp; Pre-Deploy Check</span><span class="chip warn">Current: No Validator</span></div>
+          <div class="code" style="font-size:11.2px">{ <span class="kw">bsonType</span>: <span class="st">"object"</span>, <span class="kw">required</span>: [<span class="st">"_id"</span>, <span class="st">"orderNo"</span>, <span class="st">"amount"</span>],
+  <span class="kw">properties</span>: { <span class="fn">amount</span>: { <span class="kw">bsonType</span>: [<span class="st">"decimal"</span>, <span class="st">"double"</span>] } } }</div>
+          <div style="display:flex;gap:8px;font-size:12px">
+            <span>Level: <span class="chip">moderate (validate new/matching docs)</span></span>
+            <span>Action: <span class="chip warn">warn (log only, allow writes)</span></span>
+          </div>
+          <div class="banner warn"><span>Pre-deploy check countDocuments({$nor:[validator]}): <strong class="mono">17 legacy non-compliant docs found</strong></span><button class="btn sm">Open These 17 Docs in Grid</button></div>
+          <div style="margin-top:auto;display:flex;justify-content:flex-end;gap:6px"><button class="btn sm">Copy collMod</button><button class="btn sm primary">Generate ChangePlan</button></div>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D05', group:'g2', title:'D05 SQLite 12-Step Safe Table Rebuild Wizard',
+    desc:'Aligned with 12-sqlite.md §8: column remapping, 3-option CAST failure pre-check, heuristic matching of dependent views/triggers, full 12-step transactional rebuild script',
+    render: () => shell({
+      top:{env:'DEV',conn:'shop_dev.db',ver:'SQLite 3.54.1 · RW WAL',db:'main',badge:'foreign_keys=ON',badgeCls:'ok'},
+      rail:'layers',
+      sb:{env:'DEV',conn:'shop_dev.db',ver:'SQLite 3.54.1',db:'main',mode:'Read-Write · TX Rebuild Wizard'}
+    }, `
+      <div class="main-hdr"><h3>Rebuild Table Schema · main.orders (ALTER TABLE cannot alter types/constraints/PK/STRICT)</h3><span class="chip blue">Step 1 Edit → 2 Map &amp; Pre-Check → 3 Review Script</span></div>
+      <div class="split-asym" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>Column Mapping &amp; Type Cast Pre-Check</span><span class="chip ok">☑ Convert to STRICT Table</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Column</th><th>Original Def</th><th>New Def</th><th>Copy Expression</th><th>Pre-Check</th></tr></thead>
+            <tbody>
+              <tr><td>id</td><td>INTEGER PK</td><td>INTEGER PK</td><td>id</td><td><span class="chip ok">Passed</span></td></tr>
+              <tr class="hl"><td>amount</td><td>NUMERIC</td><td>INTEGER NOT NULL</td><td>CAST(amount AS INTEGER)</td><td><span class="chip danger">3 rows failed!</span></td></tr>
+            </tbody>
+          </table>
+          <div class="banner danger" style="flex-direction:column;align-items:flex-start">
+            <strong>3 rows in amount cannot losslessly cast to INTEGER (values: '12.5 USD', 'N/A', '')</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm">View 3 Rows in Grid</button><button class="btn sm">Map to NULL &amp; Drop NOT NULL</button><button class="btn sm primary">Fix Data First</button></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted)">Dependent objects (restored verbatim): 2 indexes · 1 trigger · View <span class="mono">v_daily_sales</span> <span class="chip warn">Heuristic match, verify</span></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Generated Official 12-Step Safe Rebuild Script</span><span class="chip danger">Write Lock · Full Table Rewrite</span></div>
+          <div class="code" style="flex:1;font-size:11px">1. PRAGMA foreign_keys = OFF;  <span class="cm">-- outside transaction</span>
+2. BEGIN;
+3-5. DROP VIEW v_daily_sales;  <span class="cm">-- 3.26+ RENAME requires dropping referencing views first</span>
+6. CREATE TABLE "new_orders" (id INTEGER PRIMARY KEY, amount INTEGER, ...) STRICT;
+7. INSERT INTO "new_orders" SELECT id, CAST(amount AS INTEGER), ... FROM "orders";
+8-9. DROP TABLE "orders"; ALTER TABLE "new_orders" RENAME TO "orders";
+10. CREATE INDEX ...; CREATE TRIGGER ...; CREATE VIEW v_daily_sales ...;
+11. PRAGMA foreign_key_check;  <span class="cm">-- auto ROLLBACK on violations</span>
+12. COMMIT; PRAGMA foreign_keys = ON;</div>
+        </div>
+      </div>
+      ${changeBar('Rebuild main.orders as STRICT table','12-step TX script · Temp space ≈ 42 MB','High Risk · Write lock rewrites table','Auto ROLLBACK on failure')}
+    `)
+  },
+  {
+    id:'D06', group:'g2', title:'D06 Cross-Environment Schema Diff (STAGING → PROD)',
+    desc:'Supports noise filtering (ignore comments & sequence current values), unchecking destructive diffs when target is PROD, side-by-side DDL diff, and forward/rollback ChangePlanBar',
+    render: () => shell({
+      top:{env:'PROD',conn:'Schema Diff',ver:'PostgreSQL 16 ↔ PostgreSQL 16',db:'app / public',badge:'Source: STAGING → Target: PROD',badgeCls:'warn'},
+      rail:'layers',
+      sb:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'app'}
+    }, `
+      <div class="banner blue">
+        <span>Source: <strong class="mono">stg-pg/public</strong> → Target: <strong class="mono">core-pg-primary/public</strong> · ☑ Ignore comments · ☑ Ignore sequence values · ☑ Normalize int(11)/varchar</span>
+        <button class="btn sm primary">↻ Re-Compare</button>
+      </div>
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>Diff Inventory (Added 3 · Modified 4 · Dropped 1 · Identical 212)</span><span class="chip danger">PROD drop columns unchecked by default</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Sel</th><th>Change</th><th>Type</th><th>Object</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td>☑</td><td><span class="chip ok">+ Add</span></td><td>Column</td><td>public.orders.coupon_id</td><td>bigint NULL</td></tr>
+              <tr><td>☑</td><td><span class="chip ok">+ Add</span></td><td>Index</td><td>idx_orders_coupon</td><td>CONCURRENTLY separate step</td></tr>
+              <tr class="hl"><td>☐</td><td><span class="chip danger">- Drop</span></td><td>Column</td><td>public.orders.legacy_flag</td><td>Destructive · Unchecked by default</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Side-by-Side DDL &amp; Forward / Rollback Script Preview</span><div style="display:flex;gap:6px"><span class="subtab active">Forward Script (6 steps)</span><span class="subtab">Rollback Script (6 steps)</span></div></div>
+          <div class="split-2" style="flex:1">
+            <div class="code" style="font-size:11px"><span class="cm">-- STAGING (Source)</span>
+coupon_id bigint,
+<span class="st">INDEX idx_orders_coupon</span></div>
+            <div class="code" style="font-size:11px"><span class="cm">-- PROD (Target)</span>
+<span class="cm">-- (missing coupon_id)</span>
+<span class="danger">legacy_flag smallint</span></div>
+          </div>
+        </div>
+      </div>
+      ${changeBar('Execute Schema Diff Migration (2 selected)','Transactional DDL + CONCURRENTLY separate step + lock_timeout=5s','High-Risk Write · Connection Name Required','One-click toggle to rollback script')}
+    `)
+  },
+  {
+    id:'D07', group:'g2', tag:'up', title:'D07 Mongo MQL Query, Flattened Grid (missing vs null) & Concurrency-Safe $set Generator',
+    desc:'Aligned with 13-mongodb.md §2/§3: MQL sandbox subset, flattened grid (grey slash missing vs italic null, array [n]) + BSON type-pill tree + concurrency-guarded $set generation',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-rs0',ver:'MongoDB 8.0.4',db:'app',badge:'ReadPref: secondaryPreferred',badgeCls:'ok'},
+      rail:'database',
+      sb:{env:'PROD',conn:'prod-rs0',ver:'MongoDB 8.0.4',db:'app',extra:'Pagination: _id Keyset · maxTimeMS 10,000'}
+    }, `
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="chip blue">Collection: orders</span>
+        <span class="subtab active">MQL Script Mode</span><span class="subtab">Pipeline Studio</span>
+        <div style="margin-left:auto;display:flex;gap:6px"><button class="btn sm primary">▶ Run (F5)</button><button class="btn sm">⚡ Explain</button><button class="btn sm">Export…</button></div>
+      </div>
+      <div class="code"><span class="fn">db.orders.find</span>({ status: <span class="st">"PAID"</span>, createdAt: { <span class="kw">$gte</span>: <span class="ht">ISODate("2026-12-01T00:00:00Z")</span> } }).sort({ _id: <span class="nm">-1</span> }).limit(<span class="nm">50</span>)</div>
+      <div class="card" style="flex:1">
+        <div style="display:flex;gap:6px;align-items:center">
+          <span class="subtab active">Flattened Grid &amp; BSON Tree Diff</span><span class="subtab">Raw EJSON</span><span class="subtab">Explain Plan Tree</span>
+          <span style="margin-left:auto;font-size:11.5px;color:var(--muted)">Grey slash ∅ = missing (absent field), distinct from null</span>
+        </div>
+        <div class="split-2">
+          <table class="tbl mono">
+            <thead><tr><th>_id</th><th>orderNo</th><th>amount</th><th>items</th><th>shipping.note</th></tr></thead>
+            <tbody>
+              <tr><td>ObjectId("6754f…")</td><td>900719925474…</td><td>499.00</td><td><span class="chip blue">[ 3 ]</span></td><td style="color:var(--dim)">∅ (missing)</td></tr>
+              <tr><td>ObjectId("6754e…")</td><td>900719925474…</td><td>128.00</td><td><span class="chip blue">[ 1 ]</span></td><td style="color:var(--dim);font-style:italic">null</td></tr>
+            </tbody>
+          </table>
+          <div class="code" style="font-size:11.2px">▾ doc[0]
+  _id: <span class="chip blue">ObjectId</span> "6754f1a98c12e40019b82a10"
+  amount: <span class="chip ok">Decimal128</span> "499.00"
+  shipping.tier: <span class="edit-cell">String "EXPRESS" → "PRIORITY"</span></div>
+        </div>
+      </div>
+      <div class="banner warn">
+        <span class="mono" style="font-size:11.5px">db.orders.updateOne({ _id: ObjectId("6754f1a9..."), "shipping.tier": "EXPRESS" /* concurrency guard */ }, { $set: { "shipping.tier": "PRIORITY" } })</span>
+        <button class="btn sm primary">Copy to Editor for Review</button>
+      </div>
+    `)
+  },
+  {
+    id:'D08', group:'g2', title:'D08 MongoDB Pipeline Studio Stage Builder',
+    desc:'Aligned with 13-mongodb.md §4: 1,000-doc sample input toggle, per-stage enable/disable, auto-skip hint for $out/$merge preview, live stage #K sample output & bidirectional code sync',
+    render: () => shell({
+      top:{env:'STAGING',conn:'stg-rs0',ver:'MongoDB 8.0.4',db:'app',badge:'ReadPref: secondaryPreferred',badgeCls:'ok'},
+      rail:'database',
+      sb:{env:'STAGING',conn:'stg-rs0',ver:'MongoDB 8.0.4',db:'app',extra:'Preview capped at maxTimeMS 10,000 · allowDiskUse: false'}
+    }, `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="chip blue">Collection: orders</span>
+        <span class="subtab">MQL Script</span><span class="subtab active">Pipeline Studio</span>
+        <span class="chip ok">☑ Sample 1,000 input docs (protects PROD)</span>
+        <div style="margin-left:auto;display:flex;gap:6px"><button class="btn sm primary">▶ Run Full Pipeline</button><button class="btn sm">⚡ Explain</button></div>
+      </div>
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>Stage Card List (Drag &amp; Toggle Debugging)</span><button class="btn sm">+ Add Stage</button></div>
+          <div class="code" style="padding:8px">[✓] #1 $match   { status: "PAID", createdAt: { $gte: ISODate("2026-12-01") } }</div>
+          <div class="code" style="padding:8px">[✓] #2 $unwind  "$items"</div>
+          <div class="code" style="padding:8px;border-color:var(--accent-border);background:var(--accent-soft)">[✓] #3 $group ◀ Previewing  { _id: "$vipTier", total: { $sum: "$amount" }, cnt: { $sum: 1 } }</div>
+          <div class="code" style="padding:8px;opacity:.55">[ ] #4 $sort (Disabled)   { total: -1 }</div>
+          <div class="banner blue" style="margin-top:auto"><span>Tip: If the pipeline contains $out / $merge, stage preview auto-skips write stages; "Sync to Full Code" bidirectionally updates MQL.</span></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Stage #3 ($group) Live Sample Preview (Top 20 · 18 ms)</span><button class="btn sm">Sync to Full Code ↗</button></div>
+          <div style="font-size:11.5px;color:var(--muted)">Input fields (#2): <span class="mono">_id · userId · vipTier · amount</span> → Output fields: <span class="mono">_id · total · cnt</span></div>
+          <div class="code" style="flex:1">▸ { "_id": "BLACK_VIP", "total": Decimal128("98420.50"), "cnt": Int64("1204") }
+▸ { "_id": "GOLD",      "total": Decimal128("31205.00"), "cnt": Int64("4890") }
+▸ { "_id": "STANDARD",  "total": Decimal128("14990.20"), "cnt": Int64("9120") }</div>
+        </div>
+      </div>
+    `)
+  },
+];
+window.__B1 = BOARDS;
+
+const BOARDS_G3 = [
+  {
+    id:'D23', group:'g3', tag:'new', title:'D23 Session War Room · Active Sessions & MongoDB currentOp / Index Build Progress',
+    desc:'Completes first Monitor v2 subtab: MySQL/PG long TX highlights + Mongo $currentOp (with shard opid shard01:88412, createIndexes progress bar & killOp) + SQLite file-lock hint',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mongos',ver:'MongoDB 8.0.4',db:'admin',badge:'Monitor v2 · Active Ops',badgeCls:'blue'},
+      rail:'activity',
+      sb:{env:'PROD',conn:'prod-mongos',ver:'MongoDB 8.0.4',db:'admin',extra:'Auto-refresh every 5s · killOp requires double confirm'}
+    }, `
+      <div class="subtabs">
+        <span class="subtab active">Active Sessions / currentOp (18)</span><span class="subtab">Lock Blocking Tree</span><span class="subtab">Top SQL Summary</span><span class="subtab disabled">Recent Deadlock (MySQL Only)</span>
+      </div>
+      <div class="card">
+        <div class="card-hdr"><span>MongoDB $currentOp Live Monitor (Shard opid &amp; Background Index Build Progress)</span><span class="chip warn">1 background index build active</span></div>
+        <table class="tbl mono">
+          <thead><tr><th>opid</th><th>Elapsed</th><th>Client / appName</th><th>Namespace &amp; Op</th><th>Plan / Progress</th><th>Control</th></tr></thead>
+          <tbody>
+            <tr class="hl"><td>shard01:88412</td><td style="color:var(--danger)">148.2 s</td><td>192.0.2.18 · bi-export</td><td>app.orders · aggregate</td><td><span class="chip danger">COLLSCAN · Waiting lock</span></td><td><button class="btn sm danger">killOp…</button></td></tr>
+            <tr><td>shard02:10294</td><td>42.1 s</td><td>192.0.2.9 · dba-cli</td><td>app.orders · createIndexes</td><td style="width:210px"><div class="bar-track"><div style="width:72%;background:var(--ok)"></div></div><span>72% (30.2M / 42M)</span></td><td><button class="btn sm danger">killOp…</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card" style="flex:1">
+        <div class="card-hdr"><span>SQL Active Sessions &amp; Long Transaction Inspector (MySQL INNODB_TRX / PG pg_stat_activity)</span><span class="chip">SQLite auto-degrades to file-lock holder hint</span></div>
+        <table class="tbl mono">
+          <thead><tr><th>PID</th><th>User / Client</th><th>State</th><th>TX Duration</th><th>Current / Recent SQL</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr class="hl"><td>18492</td><td>app_billing · 198.51.100.21</td><td><span class="chip danger">idle in transaction</span></td><td style="color:var(--danger)">142 s</td><td>UPDATE public.orders_012 SET status = 'PAID'...</td><td><button class="btn sm">pg_cancel</button></td></tr>
+            <tr><td>19305</td><td>etl_worker · 198.51.100.7</td><td>active</td><td>14 s</td><td>SELECT * FROM public.ledger_events WHERE...</td><td><button class="btn sm">pg_cancel</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+  },
+  {
+    id:'D09', group:'g3', tag:'up', title:'D09 Session War Room · Lock Blocking Causal Dependency Tree (PG Queue Cascade + MySQL data_locks & MDL)',
+    desc:'Covers both PG pg_blocking_pids cascade tree (>5 downstream auto-collapsed) and MySQL 8.0 data_locks (X, GAP + LOCK_DATA) with MDL avalanche merging',
+    render: () => shell({
+      top:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4 / MySQL 8.4',db:'app',badge:'2 Lock Blocking Root Chains',badgeCls:'danger'},
+      rail:'activity',
+      sb:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'app'}
+    }, `
+      <div class="subtabs"><span class="subtab">Active Sessions (42)</span><span class="subtab active">Lock Blocking Causal Tree (2 chains)</span><span class="subtab">Top SQL Summary</span><span class="subtab">Recent Deadlock (MySQL)</span></div>
+      <div class="card danger-box">
+        <div class="banner danger">
+          <div><strong>[Root Blocker] PID 18492 · app_billing · idle in transaction (142s)</strong><br><span class="mono" style="font-size:11.5px">Holding: RowExclusiveLock on public.orders_012 · UPDATE orders_012 SET status='PAID' WHERE id=10086</span></div>
+          <div style="display:flex;gap:6px"><button class="btn sm">Cancel Statement (pg_cancel)</button><button class="btn sm danger">Terminate Session (pg_terminate…)</button></div>
+        </div>
+        <div class="code" style="font-size:11.5px">├── <span class="kw">[Waiting 89s]</span> PID 19004 · app_api · Waiting for ShareLock (transactionid) · UPDATE orders_012 SET amount = ...
+└── <span class="danger">[Waiting 64s]</span> PID 19110 · dba_mig · Waiting for AccessExclusiveLock · ALTER TABLE orders_012 ADD COLUMN ext jsonb;
+     └── <span class="cm">[MDL/Queue Cascade Blocked 61s] 17 more SELECT sessions queued behind DDL (&gt; 5 auto-collapsed) [Expand All…]</span></div>
+      </div>
+      <div class="card" style="flex:1">
+        <div class="card-hdr"><span>MySQL 8.0 Row Lock / Gap Lock / MDL Merged Details (performance_schema.data_locks + schema_table_lock_waits)</span><span class="chip blue">Lock Mode &amp; LOCK_DATA</span></div>
+        <table class="tbl mono">
+          <thead><tr><th>Type</th><th>Waiting PID</th><th>Blocking PID</th><th>Object / Index</th><th>Lock Mode</th><th>LOCK_DATA Primary Key</th></tr></thead>
+          <tbody>
+            <tr><td><span class="chip warn">Row Lock</span></td><td>2810</td><td>2794</td><td>app_core.orders_012 (idx_user)</td><td>X, GAP (Waiting) ← X, REC_NOT_GAP</td><td>7781, 10086</td></tr>
+            <tr class="hl"><td><span class="chip danger">MDL</span></td><td>2905</td><td>2794</td><td>app_core.orders_012</td><td>EXCLUSIVE (DDL) ← SHARED_READ (Long TX)</td><td>Table-level metadata lock</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+  },
+  {
+    id:'D10', group:'g3', title:'D10 Session War Room · Top SQL Summary (Interval Delta & Logical Group Merge)',
+    desc:'Aligned with 10-mysql.md §3 & 11-postgresql.md §3: last 10s/1m Δ delta, physical shards merged as @orders_* (expandable per shard), digest_lost/dealloc warning, send to EXPLAIN',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'},
+      rail:'activity',
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'}
+    }, `
+      <div class="subtabs"><span class="subtab">Active Sessions (118)</span><span class="subtab">Lock Blocking Tree</span><span class="subtab active">Top SQL Summary (Digest)</span><span class="subtab">Recent Deadlock (1)</span></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="color:var(--muted)">Sort:</span><span class="subtab active">Total Time</span><span class="subtab">Avg Time</span><span class="subtab">Scan Amplification</span><span class="subtab">Disk Temp Tables</span><span class="subtab">Full Table Scans</span>
+        <span style="color:var(--muted);margin-left:8px">Window:</span><span class="subtab">Cumulative</span><span class="subtab active">Last 10s Δ</span><span class="subtab">Last 1m Δ</span>
+        <span class="chip blue" style="margin-left:auto">☑ Merge by Logical Group (@orders_*)</span>
+      </div>
+      <div class="banner warn"><span>Tip: Performance_schema_digest_lost = 42 (digest table full; some low-frequency statements omitted); PG 14+ monitors pg_stat_statements_info.dealloc.</span></div>
+      <div class="card" style="flex:1">
+        <table class="tbl mono">
+          <thead><tr><th>#</th><th>Normalized Statement (Shards Collapsed)</th><th>Merged Group</th><th>Calls Δ</th><th>Total Time</th><th>Avg</th><th>Scan Amp</th><th>Disk Temp / Full Scan</th></tr></thead>
+          <tbody>
+            <tr class="hl"><td>1</td><td>SELECT * FROM @orders_* WHERE user_id = ? AND status = ?</td><td><span class="chip blue">128 shards merged</span></td><td>4,820</td><td style="color:var(--danger)">84.2 s</td><td>17.5 ms</td><td style="color:var(--warn)">420×</td><td>0 / 18</td></tr>
+            <tr><td>2</td><td>UPDATE @biz_detail_log_* SET status = ? WHERE id = ?</td><td><span class="chip blue">58,420 merged</span></td><td>12,910</td><td>11.4 s</td><td>0.88 ms</td><td>1.0×</td><td>0 / 0</td></tr>
+          </tbody>
+        </table>
+        <div class="code" style="margin-top:auto"><span class="cm">-- #1 QUERY_SAMPLE_TEXT (with real params, ready for EXPLAIN ANALYZE; prompts for params / PG16+ GENERIC_PLAN if unavailable)</span>
+SELECT * FROM orders_094 WHERE user_id = 7781 AND status = 'PAID';  <button class="btn sm primary">Send to New Query &amp; EXPLAIN ANALYZE</button></div>
+      </div>
+    `)
+  },
+  {
+    id:'D11', group:'g3', title:'D11 Session War Room · MySQL InnoDB Latest Deadlock Visual Replay',
+    desc:'Aligned with 10-mysql.md §1.1: line-by-line state machine parses LATEST DETECTED DEADLOCK into dual-column HOLDS (REC_NOT_GAP / GAP / NEXT-KEY) → WAITING cycle and rolled-back victim',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'},
+      rail:'activity',
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'}
+    }, `
+      <div class="subtabs"><span class="subtab">Active Sessions (118)</span><span class="subtab">Lock Blocking Tree</span><span class="subtab">Top SQL Summary</span><span class="subtab active">Latest Deadlock Replay (2026-12-08 09:41:12)</span></div>
+      <div class="banner blue"><span>From SHOW ENGINE INNODB STATUS · lock_deadlocks total 37 · MySQL keeps only the latest; enable innodb_print_all_deadlocks to log all to error log</span><button class="btn sm">View Raw Text</button></div>
+      <div class="split-2">
+        <div class="card">
+          <div class="card-hdr"><span>Transaction (1) TRX 421337 · Thread 1842 · app_billing</span><span class="chip ok">Survived &amp; Committed</span></div>
+          <div class="code">UPDATE orders_012 SET status = 'PAID' WHERE id = 10086;</div>
+          <div class="banner ok"><span>HOLDS: PRIMARY index · <strong class="mono">X, REC_NOT_GAP</strong> (id=10086)</span></div>
+          <div class="banner warn"><span>WAITING: idx_user index · <strong class="mono">X (Next-Key)</strong> (user_id=7781)</span></div>
+        </div>
+        <div class="card danger-box">
+          <div class="card-hdr"><span>Transaction (2) TRX 421338 · Thread 1899 · app_order</span><span class="chip danger">WE ROLL BACK (Victim)</span></div>
+          <div class="code">UPDATE orders_012 SET note = 'vip' WHERE user_id = 7781 AND id = 10086;</div>
+          <div class="banner ok"><span>HOLDS: idx_user index · <strong class="mono">X, GAP / REC_NOT_GAP</strong></span></div>
+          <div class="banner danger"><span>WAITING: PRIMARY index · <strong class="mono">X, REC_NOT_GAP</strong> (id=10086)</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-hdr"><span>Deadlock Cycle Attribution &amp; Fix Recommendation</span><button class="btn sm primary">Open orders_012 Inspector</button></div>
+        <div style="font-size:12px;color:var(--text-2)">Both transactions acquired locks in opposite order: TX (1) locked PRIMARY then secondary index; TX (2) scanned secondary index then back-looked up PRIMARY, forming a cycle. Standardize on querying primary keys by <span class="mono">user_id</span> first, then updating in ascending PK order.</div>
+      </div>
+    `)
+  },
+  {
+    id:'D12', group:'g3', title:'D12 BUFFERS Execution Plan (PG) & MongoDB Explain (Classic / SBE)',
+    desc:'Aligned with 11-postgresql.md §2 (per-node self-time/blocks excluding children, Shared Hit/Read heat, Heap Fetches>10% alert, ANALYZE disabled for writes on PROD) and 13-mongodb.md §6',
+    render: () => shell({
+      top:{env:'PROD',conn:'core-pg-primary / prod-rs0',ver:'PG 16.4 & Mongo 8.0',db:'app'},
+      rail:'database',
+      sb:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'app'}
+    }, `
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>PostgreSQL · EXPLAIN (ANALYZE, BUFFERS, WAL, FORMAT JSON)</span><span class="chip">Self Time/Blocks (Children Subtracted)</span></div>
+          <div class="banner blue"><span>SELECT uses BEGIN READ ONLY; writes use BEGIN … ROLLBACK (ANALYZE disabled for writes on PROD by default to prevent sequence/trigger side effects)</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Operator</th><th>Self Time</th><th>Actual Rows×Loops</th><th>Shared Hit / Read</th><th>Diagnosis</th></tr></thead>
+            <tbody>
+              <tr><td>Sort (Disk)</td><td>310 ms</td><td>182,400</td><td>Temp Written: 16k</td><td><span class="chip warn">External Sort 128 MB</span></td></tr>
+              <tr class="hl"><td>Seq Scan (orders)</td><td style="color:var(--danger)">812 ms</td><td>1,420,000</td><td style="color:var(--danger)">Hit 120 / Read 88,410</td><td><span class="chip danger">Disk Read 690 MB</span></td></tr>
+              <tr><td>Index Only Scan</td><td>42 ms</td><td>50,000</td><td>Heap Fetches: 24%</td><td><span class="chip warn">Suggest VACUUM</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>MongoDB · explain("executionStats") Classic / SBE Unified Tree</span><span class="chip danger">Amplification 3,648×</span></div>
+          <div class="code" style="padding:7px 10px">db.orders.find({ status: "NEW" }).sort({ createdAt: -1 }).limit(50)</div>
+          <table class="tbl mono">
+            <thead><tr><th>Winning Plan Node</th><th>docsExamined / nReturned</th><th>Time</th><th>Tag</th></tr></thead>
+            <tbody>
+              <tr><td>LIMIT (50) ← SORT (no index)</td><td>50 / 50 (usedDisk: false)</td><td>112 ms</td><td><span class="chip warn">In-Memory Sort</span></td></tr>
+              <tr class="hl"><td>FETCH ← IXSCAN { status: 1 }</td><td>182,400 / 50 (3,648×)</td><td>294 ms</td><td><span class="chip danger">Amp &gt; 100</span></td></tr>
+            </tbody>
+          </table>
+          <div style="font-size:11.5px;color:var(--muted)">Rejected Plan 1: IXSCAN { createdAt: -1 } (rejected after scanning 50,000 keys). Suggested compound index: <span class="mono">{ status: 1, createdAt: -1 }</span></div>
+          <button class="btn sm primary" style="align-self:flex-start;margin-top:auto">Generate createIndex (background/rolling)</button>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D13', group:'g3', title:'D13 Capacity v2 · PostgreSQL MVCC Bloat, XID Wraparound & xmin Blocker Finder',
+    desc:'Aligned with 11-postgresql.md §1: XID safety & hard-limit ratio, 4 xmin blocker categories sorted by age(xmin), Heap/TOAST/Index bloat breakdown (±20%) & pg_stat_progress_vacuum',
+    render: () => shell({
+      top:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'app'},
+      rail:'pie',
+      sb:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'app'}
+    }, `
+      <div class="subtabs"><span class="subtab">Logical Group Ranking &amp; Skew</span><span class="subtab active">MVCC Bloat &amp; XID Wraparound (1)</span><span class="subtab">24h / 7d Growth</span></div>
+      ${kpis([
+        ['Highest XID Freeze Age','38.4 %','768M / 2.0B hard limit (Safe)'],
+        ['Est. Total Bloat (±20%)','14.8 GB','No full scan · Optional single-table pgstattuple_approx'],
+        ['Top xmin Blocker #1','slot: cdc_old','age(xmin)=590M · Blocks vacuum horizon'],
+        ['Active Maintenance Progress','64.2 %','VACUUM billing.ledger (scanning heap)']
+      ])}
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>xmin Blocker Finder (4 Categories Merged &amp; Sorted by age(xmin) DESC)</span><span class="chip danger">Blocking Garbage Collection</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Type</th><th>Object / PID</th><th>xmin Age</th><th>Action</th></tr></thead>
+            <tbody>
+              <tr class="hl"><td>slot</td><td>cdc_old (inactive)</td><td style="color:var(--danger)">590M</td><td><button class="btn sm danger">pg_drop_replication_slot…</button></td></tr>
+              <tr><td>backend</td><td>PID 18492 (idle in tx)</td><td style="color:var(--warn)">120M</td><td><button class="btn sm">pg_terminate_backend</button></td></tr>
+              <tr><td>prepared</td><td>gid: tx_pay_9918</td><td>42M</td><td><button class="btn sm">Copy ROLLBACK PREPARED</button></td></tr>
+              <tr><td>standby</td><td>hot_standby_feedback</td><td>820K</td><td><span class="chip">Check long query on standby</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Top Tables Heap / TOAST / Index Bloat Breakdown</span><span class="chip">VACUUM FULL includes pg_repack</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Table / Group</th><th>Heap / TOAST / Index</th><th>Dead Tuples %</th><th>Maintenance SQL</th></tr></thead>
+            <tbody>
+              <tr><td>public.orders_012</td><td>12.4G / 1.8G / 6.1G</td><td style="color:var(--warn)">34.2%</td><td><button class="btn sm">Copy VACUUM (FREEZE)</button></td></tr>
+              <tr><td>public.ledger</td><td>28.1G / 0.4G / 9.3G</td><td style="color:var(--warn)">29.8%</td><td><button class="btn sm">Copy pg_repack Command</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D14', group:'g3', tag:'up', title:'D14 Capacity v2 · MySQL InnoDB 4 Status Cards, Partition Manager & Online DDL Interceptor',
+    desc:'Completes 10-mysql.md §1 4 InnoDB metric cards (interval hit ratio, dirty page %, History List Length, Redo Checkpoint level) + RANGE partition extend/drop + gh-ost --ask-pass interceptor',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'},
+      rail:'pie',
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'app_core'}
+    }, `
+      <div class="subtabs"><span class="subtab">Logical Group Ranking &amp; Skew</span><span class="subtab active">InnoDB Status &amp; Partitions (Online DDL)</span><span class="subtab">24h / 7d Growth</span></div>
+      ${kpis([
+        ['Buffer Pool Interval Hit Ratio','99.84 %','Delta between two GLOBAL STATUS samples'],
+        ['Buffer Pool Dirty Pages','12.6 %','pages_dirty / pages_total'],
+        ['Undo History List Length','1,284,900','> 1M yellow alert (Long TX lagging Purge)'],
+        ['Redo Checkpoint Age Level','46.2 %','vs innodb_redo_log_capacity']
+      ])}
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>Partition Manager · biz_flow (RANGE TO_DAYS · 32 partitions)</span><span class="chip danger">pmax already has 12,904 rows!</span></div>
+          <div style="font-size:12px;color:var(--text-2)">Inferred cadence: Daily. No new partitions after <span class="mono">p20261208</span>; rows spilled into catch-all partition—REORGANIZE required.</div>
+          <div class="code" style="font-size:11.2px"><span class="kw">ALTER TABLE</span> biz_flow <span class="kw">REORGANIZE PARTITION</span> pmax <span class="kw">INTO</span> (
+  <span class="kw">PARTITION</span> p20261209 <span class="kw">VALUES LESS THAN</span> (TO_DAYS(<span class="st">'2026-12-10'</span>)), ...,
+  <span class="kw">PARTITION</span> pmax <span class="kw">VALUES LESS THAN MAXVALUE</span>
+);</div>
+          <div style="display:flex;gap:8px;margin-top:auto"><button class="btn sm primary">Extend Next 7 Days (REORGANIZE)</button><button class="btn sm danger">Purge &gt;90d Old (DROP PARTITION)…</button></div>
+        </div>
+        <div class="card danger-box">
+          <div class="card-hdr"><span>Online DDL Pre-Check: High-Risk COPY Table-Locking Alter Blocked</span><span class="chip danger">PROD &gt; 1 GB</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Clause</th><th>Predicted Algo</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td>ADD COLUMN coupon VARCHAR(32)</td><td><span class="chip ok">INSTANT</span></td><td>row_versions=4 (&lt; 64)</td></tr>
+              <tr class="hl"><td>MODIFY remark CHARSET utf8mb4</td><td><span class="chip danger">COPY</span></td><td>Rewrites table · Blocks writes!</td></tr>
+            </tbody>
+          </table>
+          <div class="code" style="font-size:11px">gh-ost --host=192.0.2.41 --user=dba --ask-pass --database=app_core --table=orders_012 --alter="MODIFY COLUMN remark..." --max-load=Threads_running=25 --execute</div>
+          <div style="display:flex;gap:8px;margin-top:auto"><button class="btn sm">Split INSTANT Clause Separately</button><button class="btn sm primary">Copy gh-ost Command</button></div>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D15', group:'g3', title:'D15 Capacity v2 · SQLite File Sizes, WAL Checkpoint & dbstat Page-Level Storage',
+    desc:'Aligned with 12-sqlite.md §3/§4: main/-wal/-shm byte sizes, wal_checkpoint(PASSIVE) tuple (busy, log, checkpointed), dbstat overflow pages & VACUUM INTO + quick_check',
+    render: () => shell({
+      top:{env:'DEV',conn:'shop_dev.db',ver:'SQLite 3.54.1 · WAL RW',db:'main'},
+      rail:'pie',
+      sb:{env:'DEV',conn:'shop_dev.db',ver:'SQLite 3.54.1',db:'main'}
+    }, `
+      <div class="subtabs"><span class="subtab">Table Group Ranking</span><span class="subtab active">Page Storage &amp; WAL (dbstat)</span></div>
+      ${kpis([
+        ['Main / -wal / -shm Size','412 / 148 MB','-shm 32 KB · wal_checkpoint(TRUNCATE)'],
+        ['B-Tree Page Layout','4096 B × 105k','page_size 4096 · page_count 105,472'],
+        ['Freelist Free Pages','8.4 % (34 MB)','Compactable via VACUUM INTO'],
+        ['Last Checkpoint Result','1 / 47k / 31k','busy=1 (Reader TX held back 16,406 frames)']
+      ])}
+      <div class="card" style="flex:1">
+        <div class="card-hdr"><span>dbstat B-Tree Page Utilization &amp; Overflow Page Analysis (Runs as Cancellable Long Job)</span><div style="display:flex;gap:6px"><button class="btn sm">↻ Re-Run dbstat</button><button class="btn sm primary">VACUUM INTO Hot Backup (+ quick_check)</button></div></div>
+        <table class="tbl mono">
+          <thead><tr><th>B-Tree Object</th><th>Total Pages</th><th>Leaf Pages</th><th>Internal Pages</th><th>Overflow %</th><th>Avg Fill Factor</th><th>Diagnostics</th></tr></thead>
+          <tbody>
+            <tr class="hl"><td>article_blobs</td><td>62,400</td><td>19,200</td><td>640</td><td style="color:var(--warn)">68.2 % (&gt; 20%)</td><td>61.4 %</td><td>Severe BLOB overflow; split table or compress</td></tr>
+            <tr><td>orders</td><td>28,100</td><td>27,650</td><td>340</td><td>0.4 %</td><td style="color:var(--ok)">94.1 %</td><td>Compact layout</td></tr>
+            <tr><td>idx_orders_user</td><td>9,420</td><td>9,280</td><td>140</td><td>0.0 %</td><td style="color:var(--ok)">88.7 %</td><td>Normal</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+  },
+  {
+    id:'D16', group:'g3', title:'D16 Capacity v2 · MongoDB Sharding (Data-Size Skew), WiredTiger & Oplog Window',
+    desc:'Aligned with 13-mongodb.md §7/§8: 6.0+ balancer skew measured by data size (not chunk count), WiredTiger dirty % vs 20% eviction threshold, 7.0 queues.execution & Oplog head-tail window',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mongos',ver:'MongoDB 8.0.4 · 3 Shards',db:'app'},
+      rail:'pie',
+      sb:{env:'PROD',conn:'prod-mongos',ver:'MongoDB 8.0.4',db:'app'}
+    }, `
+      <div class="subtabs"><span class="subtab">Collection Size Ranking</span><span class="subtab active">Shard Balance &amp; WiredTiger</span></div>
+      ${kpis([
+        ['WiredTiger Cache Dirty','14.2 %','1.4 / 16 GB (Eviction threshold 20%)'],
+        ['Concurrent Tickets (7.0 queues)','Read 124 / 128','Write 128 / 128 Available'],
+        ['Cluster Data Skew Ratio (by Size)','1.82× (Normal)','6.0+ balances by data size · Chunks for reference'],
+        ['Oplog Window Warning','shard02: 18.4 h','< 24h amber · < 4h red']
+      ])}
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>app.orders Shard Data Distribution (Shard Key: { userId: "hashed" })</span><span class="chip ok">Balancer: Enabled</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Shard</th><th>$collStats Data Size</th><th>Chunk Count (Ref)</th><th>Jumbo Chunks</th></tr></thead>
+            <tbody>
+              <tr><td>shard01</td><td>182 GB</td><td>412</td><td>0</td></tr>
+              <tr class="hl"><td>shard02 (Max)</td><td style="color:var(--warn)">331 GB (1.82×)</td><td>418</td><td style="color:var(--danger)">2 Jumbo!</td></tr>
+              <tr><td>shard03</td><td>180 GB</td><td>409</td><td>0</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>shard02 ReplicaSet Lag &amp; Oplog Head-Tail Window</span><span class="chip warn">Oplog maxSize: 50 GB</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Member</th><th>Role</th><th>Lag</th><th>Oplog Window ($natural head-tail)</th></tr></thead>
+            <tbody>
+              <tr><td>rs2-a:27017</td><td>PRIMARY</td><td>0 s</td><td>18.4 h (Warn &lt; 24h)</td></tr>
+              <tr><td>rs2-b:27017</td><td>SECONDARY</td><td>0.4 s</td><td>18.4 h</td></tr>
+              <tr class="hl"><td>rs2-c:27017</td><td>SECONDARY</td><td style="color:var(--warn)">4.2 s</td><td>18.4 h</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D17', group:'g3', title:'D17 Instance Internals · Parameter Search & Dual-Instance Diff (Unit Normalization + Identity Exclusions)',
+    desc:'Aligned with 20-cross-engine.md §3: PG unit-normalized bytes/ms comparison, auto-ignoring identity params like server_id/datadir, dynamic mutability tags & ChangePlan export',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'Instance Internals'},
+      rail:'sliders',
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'Parameter Diff'}
+    }, `
+      <div class="subtabs"><span class="subtab active">Parameter Search &amp; Diff</span><span class="subtab">Replication &amp; Slots</span><span class="subtab">Accounts &amp; Privileges</span><span class="subtab">DB Health Check</span></div>
+      <div class="banner blue">
+        <span>Filter: <strong class="mono">innodb_flush</strong> · Baseline: <strong class="mono">PROD prod-mysql-replica-02</strong> · ☑ Diffs Only (3 / 612) · 7 identity params ignored</span>
+        <button class="btn sm">Edit Ignore List (server_id, uuid...)</button>
+      </div>
+      <div class="card" style="flex:1">
+        <table class="tbl mono">
+          <thead><tr><th>Parameter</th><th>Current (Primary)</th><th>Target (Replica)</th><th>Default</th><th>Source</th><th>Online Mutable</th></tr></thead>
+          <tbody>
+            <tr class="hl"><td>innodb_flush_log_at_trx_commit</td><td>1 (Strict Durable)</td><td style="color:var(--warn)">2 (Replica Fast ⚠)</td><td>1</td><td>PERSISTED</td><td><span class="chip ok">DYNAMIC</span></td></tr>
+            <tr class="hl"><td>sync_binlog</td><td>1</td><td style="color:var(--warn)">0 ⚠</td><td>1</td><td>COMPILED</td><td><span class="chip ok">DYNAMIC</span></td></tr>
+            <tr><td>max_connections</td><td>4000</td><td style="color:var(--warn)">2000</td><td>151</td><td>ETC_MY_CNF</td><td><span class="chip ok">DYNAMIC</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      ${changeBar('Sync replica parameter max_connections = 4000','1 step · SET PERSIST max_connections = 4000','High-Risk Write · Modifies Global Config','SET PERSIST rollback available')}
+    `)
+  },
+  {
+    id:'D18', group:'g3', title:'D18 Instance Internals · PostgreSQL Streaming Replication & Zombie Slot WAL Exhaustion Alert',
+    desc:'Aligned with 11-postgresql.md §4: pg_stat_replication byte lag + pg_replication_slots inactive & retained > 1 GB pinned red at top; destructive slot drop requires slot name input',
+    render: () => shell({
+      top:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'max_slot_wal_keep_size = -1'},
+      rail:'sliders',
+      sb:{env:'PROD',conn:'core-pg-primary',ver:'PG 16.4',db:'WAL Replication Monitor'}
+    }, `
+      <div class="subtabs"><span class="subtab">Parameter Search &amp; Diff</span><span class="subtab active">Replication &amp; Slots (PG)</span><span class="subtab">Accounts &amp; Privileges</span><span class="subtab">DB Health Check</span></div>
+      <div class="banner danger">
+        <span>🚨 Replication slot <strong class="mono">analytics_cdc</strong> inactive for 6 days, retaining <strong class="mono">212 GB</strong> WAL (wal_status = extended); pg_wal disk only 18% free!</span>
+        <button class="btn sm danger">Drop Zombie Slot (Slot Name Required)…</button>
+      </div>
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>pg_replication_slots Status</span><span class="chip danger">1 Zombie Slot Pinned</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Slot Name</th><th>Type</th><th>Active</th><th>wal_status</th><th>Retained WAL</th><th>xmin Age</th></tr></thead>
+            <tbody>
+              <tr class="hl"><td>analytics_cdc</td><td>logical</td><td style="color:var(--danger)">No (6d)</td><td>extended</td><td style="color:var(--danger)">212 GB</td><td>590M</td></tr>
+              <tr><td>replica_2</td><td>physical</td><td style="color:var(--ok)">Yes</td><td>reserved</td><td>420 MB</td><td>3,104</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>pg_stat_replication Streaming Lag</span><span class="chip ok">2 Standbys Online</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>application_name</th><th>State / Sync</th><th>replay_lag</th><th>Lag Bytes</th></tr></thead>
+            <tbody>
+              <tr><td>replica-1</td><td>streaming · async</td><td>1.2 ms</td><td>0 B</td></tr>
+              <tr><td>replica-2</td><td>streaming · async</td><td style="color:var(--warn)">1.8 s</td><td style="color:var(--warn)">12 MB</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D24', group:'g3', tag:'new', title:'D24 Instance Internals · MySQL Replication, Parallel Workers & GTID Subtract Panel',
+    desc:'Completes 10-mysql.md §6: unified SHOW REPLICA STATUS fields, parallel worker error details, Seconds_Behind_Source=NULL hint when thread stopped, GTID_SUBTRACT unapplied delta',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-replica-02',ver:'MySQL 8.4.2 · Replica',db:'Replication Topology'},
+      rail:'sliders',
+      sb:{env:'PROD',conn:'prod-mysql-replica-02',ver:'MySQL 8.4.2',db:'GTID Replication'}
+    }, `
+      <div class="subtabs"><span class="subtab">Parameter Search &amp; Diff</span><span class="subtab active">Replication &amp; GTID (MySQL)</span><span class="subtab">Accounts &amp; Privileges</span><span class="subtab">DB Health Check</span></div>
+      ${kpis([
+        ['IO / SQL Thread Status','IO: Yes / SQL: No','SQL thread stopped (Errored!)','color:var(--danger)'],
+        ['Seconds_Behind_Source','NULL (Stopped)','Never misreports 0 when stopped','color:var(--danger)'],
+        ['GTID_SUBTRACT Unapplied','2 Transactions','Retrieved − Executed delta non-empty'],
+        ['Parallel Applier Workers','16 / 16 (1 Error)','Worker #3 hit duplicate key 1062']
+      ])}
+      <div class="split-2" style="flex:1">
+        <div class="card danger-box">
+          <div class="card-hdr"><span>replication_applier_status_by_worker (Parallel Worker Details)</span><button class="btn sm danger">Generate Empty GTID Skip Script…</button></div>
+          <table class="tbl mono">
+            <thead><tr><th>Worker ID</th><th>State</th><th>APPLYING_TRANSACTION</th><th>LAST_ERROR_MESSAGE</th></tr></thead>
+            <tbody>
+              <tr class="hl"><td>Worker #3</td><td style="color:var(--danger)">ERROR 1062</td><td>a11b0c2e-…:992841</td><td>Duplicate entry '10086' for key 'PRIMARY'</td></tr>
+              <tr><td>Worker #1..2</td><td style="color:var(--ok)">IDLE</td><td>—</td><td>—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>GTID Set Delta &amp; Safe Recovery Script</span><span class="chip">Generates script only · Never promotes</span></div>
+          <div class="code" style="flex:1"><span class="cm">-- Server-side delta: SELECT GTID_SUBTRACT(Retrieved, Executed);</span>
+Unapplied GTID: <span class="danger">a11b0c2e-8114-11ef-991a-0242ac120002:992841-992842</span>
+
+<span class="cm">-- Inject empty transaction to skip conflict (executes after ChangePlan high-risk confirm):</span>
+STOP REPLICA;
+SET GTID_NEXT='a11b0c2e-8114-11ef-991a-0242ac120002:992841';
+BEGIN; COMMIT;
+SET GTID_NEXT='AUTOMATIC';
+START REPLICA;</div>
+        </div>
+      </div>
+    `)
+  },
+];
+window.__B2 = BOARDS_G3;
+
+const BOARDS_END = [
+  {
+    id:'D19', group:'g3', title:'D19 Instance Internals · Account, Role & Privilege Risk Audit Matrix',
+    desc:'Aligned with 20-cross-engine.md §4: unified MySQL / PG / Mongo risk checklist (host=%, empty password, pg_hba trust, root abuse) & scoped privilege matrix with CSV export',
+    render: () => shell({
+      top:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'Read-Only Audit'},
+      rail:'sliders',
+      sb:{env:'PROD',conn:'prod-mysql-01',ver:'MySQL 8.4.2',db:'Account Privilege Audit'}
+    }, `
+      <div class="subtabs"><span class="subtab">Parameter Search &amp; Diff</span><span class="subtab">Replication &amp; Slots</span><span class="subtab active">Accounts &amp; Privileges Audit</span><span class="subtab">DB Health Check</span></div>
+      <div class="split-2" style="flex:1">
+        <div class="card danger-box">
+          <div class="card-hdr"><span>Risk Audit Findings (High 2 · Med 2)</span><span class="chip">Privilege edits move to ChangePlan in Phase 9</span></div>
+          <table class="tbl">
+            <thead><tr><th>Risk</th><th>Account / Role</th><th>Matched Rule</th><th>Remediation</th></tr></thead>
+            <tbody>
+              <tr class="hl"><td><span class="chip danger">High</span></td><td class="mono">bi_sync@'%'</td><td>Public wildcard '%' + Global ALL PRIVILEGES</td><td class="mono">Restrict to internal subnet 192.0.2.%</td></tr>
+              <tr class="hl"><td><span class="chip danger">High</span></td><td class="mono">legacy@'192.0.2.%'</td><td>Empty authentication_string</td><td class="mono">Set strong password via ALTER USER</td></tr>
+              <tr><td><span class="chip warn">Med</span></td><td class="mono">dev_ops@'192.0.2.%'</td><td>Non-DBA holds SUPER / GRANT OPTION</td><td class="mono">Strip administrative privileges</td></tr>
+              <tr><td><span class="chip warn">Med</span></td><td class="mono">old_sdk@'192.0.2.%'</td><td>Auth plugin is mysql_native_password</td><td class="mono">Upgrade to caching_sha2_password</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Privilege Matrix (Account × Scope × Read/Write/DDL/Admin)</span><button class="btn sm">Export Audit CSV</button></div>
+          <table class="tbl mono">
+            <thead><tr><th>Account</th><th>Global (R/W/DDL/Adm)</th><th>app_core (R/W/DDL)</th><th>mysql System DB</th></tr></thead>
+            <tbody>
+              <tr class="hl"><td>bi_sync@'%'</td><td style="color:var(--danger)">✓ / ✓ / ✓ / ✓</td><td style="color:var(--danger)">✓ / ✓ / ✓</td><td>✓ Read-Only</td></tr>
+              <tr><td>app_api@'10.%'</td><td>— / — / — / —</td><td style="color:var(--ok)">✓ / ✓ / —</td><td>—</td></tr>
+              <tr><td>ro_auditor@'10.%'</td><td>✓ / — / — / —</td><td style="color:var(--ok)">✓ / — / —</td><td>—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D20', group:'g3', tag:'up', title:'D20 Instance Internals · SQLite PRAGMA Console, FK Orphan Jump & 4-Engine DB Health Check',
+    desc:'Aligned with 12-sqlite.md §5/§6 & 01-engine §2.1 (cross-engine health.checks): PRAGMA changes via ChangePlan, WITHOUT ROWID LEFT JOIN locator, MySQL/PG/Mongo read-only schema health',
+    render: () => shell({
+      top:{env:'DEV',conn:'shop_dev.db',ver:'SQLite 3.54.1 · RW',db:'main'},
+      rail:'sliders',
+      sb:{env:'DEV',conn:'shop_dev.db',ver:'SQLite 3.54.1',db:'Internals · Health Check'}
+    }, `
+      <div class="subtabs"><span class="subtab">Params / PRAGMA Console</span><span class="subtab">Replication &amp; HA</span><span class="subtab">Accounts &amp; Privileges</span><span class="subtab active">DB Health Check (All 4 Engines)</span></div>
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>SQLite PRAGMA &amp; One-Click Physical / FK Health Check</span><div style="display:flex;gap:6px"><button class="btn sm">quick_check</button><button class="btn sm primary">foreign_key_check</button></div></div>
+          <table class="tbl mono">
+            <thead><tr><th>PRAGMA</th><th>Current Value</th><th>Scope</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td>journal_mode</td><td>wal</td><td>Persistent</td><td>Switch requires no active readers</td></tr>
+              <tr class="hl"><td>foreign_keys</td><td style="color:var(--danger)">0 (OFF)</td><td>Connection</td><td>Off by default; risks orphan rows</td></tr>
+            </tbody>
+          </table>
+          <div class="banner danger"><span>PRAGMA foreign_key_check found 3 FK orphan rows (event_tags · WITHOUT ROWID has no rowid)</span><button class="btn sm">Open Locator Query</button></div>
+          <div class="code" style="font-size:11px"><span class="cm">-- WITHOUT ROWID table uses FK definition to build exact LEFT JOIN locator:</span>
+SELECT c.* FROM "event_tags" c LEFT JOIN "events" p ON p."id" = c."event_id"
+WHERE c."event_id" IS NOT NULL AND p."id" IS NULL;</div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>4-Engine Read-Only Schema &amp; Config Health Check (MySQL / PG / Mongo Supported)</span><span class="chip ok">Zero full table scans</span></div>
+          <table class="tbl">
+            <thead><tr><th>Check Item</th><th>Status</th><th>Summary</th></tr></thead>
+            <tbody>
+              <tr><td>Tables Without PK / UK</td><td><span class="chip warn">Warn (365)</span></td><td class="mono">audit_log_no_pk_* cannot use Keyset pagination</td></tr>
+              <tr><td>Mixed Charset / Collation</td><td><span class="chip warn">Warn (12)</span></td><td class="mono">Mixed utf8mb4_0900_ai_ci vs general_ci</td></tr>
+              <tr><td>AUTO_INCREMENT Headroom (&gt;75%)</td><td><span class="chip ok">Safe (18%)</span></td><td class="mono">Max INT sequence utilization 18.2%</td></tr>
+              <tr><td>Unindexed FK Columns</td><td><span class="chip warn">Warn (2)</span></td><td class="mono">order_items.coupon_id parent delete causes full scan</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D21', group:'g3', tag:'up', title:'D21 Polymorphic Cell Inspector v2 (5 Renderers: JSON / Geometry / Hex / Vector / Affinity & ObjectId)',
+    desc:'Completes 02-type-envelope.md capabilities: adds SQLite [TEXT≠INT] drift keep-vs-fix writeback toggle & Mongo ObjectId embedded timestamp card alongside JSON/Geometry/Hex/Vector',
+    render: () => `<div class="app-frame" style="padding:14px 18px;gap:10px">
+      <div class="main-hdr"><h3>Polymorphic Cell Inspector (Right drawer auto-switches by CellEnvelope.kind — all 5 renderers shown side by side)</h3><span class="chip blue">On-demand full payload by PK / _id</span></div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>1. json · orders.extra (2.1 KB)</span><span class="chip blue">JSON Tree</span></div>
+          <div class="code" style="font-size:11px">▾ extra {4}
+  ▾ user {2}
+    <span class="sel-cell">id: 7781  (Selected Node)</span>
+    tier: "VIP"</div>
+          <div class="code" style="font-size:11px;margin-top:auto">MySQL: extra-&gt;&gt;'$.user.id'
+PG:    extra #&gt;&gt; '{user,id}'
+Mongo: "extra.user.id"</div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>2. geometry · stores.area (SRID 4326)</span><span class="chip ok">WKT / GeoJSON</span></div>
+          <div style="height:105px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center">
+            <svg width="210" height="86" viewBox="0 0 210 86"><polygon points="28,64 56,18 134,14 176,48 122,74" fill="rgba(76,141,255,0.22)" stroke="#6EA8FE" stroke-width="2"/><circle cx="28" cy="64" r="3" fill="#6BE0A3"/><circle cx="56" cy="18" r="3" fill="#6BE0A3"/><circle cx="134" cy="14" r="3" fill="#6BE0A3"/><circle cx="176" cy="48" r="3" fill="#6BE0A3"/><circle cx="122" cy="74" r="3" fill="#6BE0A3"/></svg>
+          </div>
+          <div class="mono" style="font-size:11px;color:var(--muted)">5 vertices · Area ≈ 5.1 km² · Perimeter ≈ 9.2 km · Writeback ST_GeomFromText(…, 4326)</div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>3. binary · attachments.body</span><span class="chip warn">Detected: PNG</span></div>
+          <div class="code" style="font-size:10.8px">00000000  89 50 4E 47 0D 0A 1A 0A  .PNG....
+00000010  00 00 03 20 00 00 02 58  ... ...X
+00000020  49 44 41 54 78 9C 63 00  IDATx.c.</div>
+          <div style="display:flex;gap:6px;margin-top:auto"><button class="btn sm">Download 248 KB Original</button><button class="btn sm">Copy X'…'</button></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>4. vector · docs.embedding (pgvector 768)</span><span class="chip blue">vector(768)</span></div>
+          <div class="mono" style="font-size:11.5px">Dim D=768 · L2=1.000 · min -0.21 / max 0.19</div>
+          <div style="display:flex;align-items:flex-end;gap:2px;height:44px;margin-top:4px">${[12,24,42,68,94,100,82,58,34,18,10,6].map(h=>`<span style="flex:1;height:${h}%;background:var(--accent-hi);border-radius:2px 2px 0 0"></span>`).join('')}</div>
+          <button class="btn sm" style="align-self:flex-start;margin-top:auto">Copy Float Array</button>
+        </div>
+        <div class="card warn-box" style="grid-column: span 2">
+          <div class="card-hdr"><span>5. SQLite [TEXT≠INT] Affinity Drift Edit &amp; Mongo ObjectId Timestamp</span><span class="chip warn">CellEnvelope.Raw &amp; Meta</span></div>
+          <div class="split-2">
+            <div class="code" style="font-size:11.2px"><span class="warn">[TEXT≠INT Drift Cell]</span> orders.amount = "129.00" (Declared: INTEGER, Stored: TEXT)
+Writeback policy: (●) Keep original TEXT storage class  (○) Fix to INTEGER</div>
+            <div class="code" style="font-size:11.2px"><span class="ht">ObjectId("6754f1a98c12e40019b82a10")</span>
+Embedded Created Time: 2026-12-08 01:12:09 UTC · Machine/Counter: 8c12e4 / b82a10</div>
+          </div>
+        </div>
+      </div>
+    </div>`
+  },
+
+  // ================= GROUP 4: Phase 9 (D25 - D27) =================
+  {
+    id:'D25', group:'g4', tag:'new', title:'D25 Phase 9 · MySQL / PostgreSQL Visual Table Designer (Live Lock Cost & Batch Shard Group)',
+    desc:'Covers 90-roadmap Phase 9 reserved page: visual column/index/constraint/partition editing with live per-change lock-cost badges (INSTANT / INPLACE / CONCURRENTLY / COPY) via ChangePlanBar',
+    render: () => shell({
+      top:{env:'STAGING',conn:'staging-mysql',ver:'MySQL 8.4.2',db:'app_core',badge:'Table Designer (Phase 9)',badgeCls:'blue'},
+      rail:'layers',
+      sb:{env:'STAGING',conn:'staging-mysql',ver:'MySQL 8.4.2',db:'app_core'}
+    }, `
+      <div class="main-hdr">
+        <h3>Visual Table Designer · @orders_* (Single Table or Batch Shard Group)</h3>
+        <div style="display:flex;gap:6px"><span class="chip blue">Scope: 128 physical shards</span><button class="btn sm">+ Add Column</button><button class="btn sm">+ Add Index</button></div>
+      </div>
+      <div class="card" style="flex:1">
+        <table class="tbl mono">
+          <thead><tr><th>Column</th><th>Type</th><th>Nullable / Default</th><th>PK / Comment</th><th>Change Status &amp; Live Lock Cost</th></tr></thead>
+          <tbody>
+            <tr><td>id</td><td>bigint unsigned</td><td>NOT NULL · AUTO_INC</td><td>PK</td><td><span class="chip">Unmodified</span></td></tr>
+            <tr><td>user_id</td><td>bigint</td><td>NOT NULL</td><td>User ID</td><td><span class="chip">Unmodified</span></td></tr>
+            <tr><td style="color:var(--ok)">+ coupon_code</td><td>varchar(32)</td><td>NULL</td><td>New coupon code</td><td><span class="chip ok">INSTANT (Lock-free · row_ver 4/64)</span></td></tr>
+            <tr class="hl"><td style="color:var(--danger)">~ remark</td><td>varchar(500) utf8mb4_0900</td><td>NULL</td><td>Widen &amp; change charset</td><td><span class="chip danger">COPY full table rewrite · Use gh-ost!</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      ${changeBar('Schema Change Preview (orders_000..127 · 128 tables)','Step1 ADD COLUMN (INSTANT) · Step2 MODIFY (COPY blocked/gh-ost)','High-Risk DDL · Per-shard execution cancellable','One-click toggle to rollback DDL')}
+    `)
+  },
+  {
+    id:'D26', group:'g4', tag:'new', title:'D26 Phase 9 · Stream Export, Data Import (Dry-Run Mapping) & Zero-Plaintext Backup/Restore Wizard',
+    desc:'Covers 90-roadmap Phase 9 & 30-safety §6: CSV/JSONL/SQL stream export progress, 50-row pre-import Dry-Run type check & bad-row quarantine, zero-password mysqldump/pg_dump/mongodump command builder',
+    render: () => shell({
+      top:{env:'STAGING',conn:'staging-pg',ver:'PG 16.4',db:'billing',badge:'Import / Export / Backup',badgeCls:'blue'},
+      rail:'database',
+      sb:{env:'STAGING',conn:'staging-pg',ver:'PG 16.4',db:'billing',jobs:'Export Job: 62% (310,000 / 500,000 rows)'}
+    }, `
+      <div class="subtabs"><span class="subtab">Stream Export (CSV+BOM / JSONL / SQL)</span><span class="subtab active">Data Import (50-Row Dry-Run)</span><span class="subtab">Backup &amp; Restore Wizard (Zero Plaintext Password)</span></div>
+      <div class="split-2" style="flex:1">
+        <div class="card">
+          <div class="card-hdr"><span>CSV / JSONL Import Field Mapping &amp; Dry-Run Check</span><span class="chip warn">2 malformed rows quarantined</span></div>
+          <table class="tbl mono">
+            <thead><tr><th>Source Field (orders_import.csv)</th><th>Target Column / BSON Type</th><th>First 50 Rows Check</th></tr></thead>
+            <tbody>
+              <tr><td>order_no</td><td>order_no (bigint · rawNumeric)</td><td><span class="chip ok">50 / 50 Passed</span></td></tr>
+              <tr><td>paid_amount</td><td>amount (decimal 12,2)</td><td><span class="chip warn">48 Passed · 2 Bad ('N/A')</span></td></tr>
+              <tr><td>created_at</td><td>created_at (timestamptz)</td><td><span class="chip ok">ISO8601 Auto-Parsed</span></td></tr>
+            </tbody>
+          </table>
+          <div style="display:flex;gap:8px;margin-top:auto"><span class="chip">Bad row policy: Quarantine to errors.csv</span><button class="btn sm primary">Start Transactional Batch Import…</button></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Backup &amp; Restore Wizard (30-safety §6: headless mode generates commands only, never passwords)</span><span class="chip ok">--ask-pass / Env Var</span></div>
+          <div class="code" style="flex:1;font-size:11.2px"><span class="cm"># PostgreSQL logical consistent backup (custom compressed format + parallel jobs):</span>
+PGPASSWORD="$TABLEFOLD_PG_PASSWORD" pg_dump -h 198.51.100.15 -U dba -d billing -Fc -j 4 -f billing_20261208.dump
+
+<span class="cm"># MySQL lock-free consistent snapshot backup (interactive password prompt):</span>
+mysqldump -h 192.0.2.41 -u dba -p --single-transaction --master-data=2 --set-gtid-purged=ON app_core &gt; app_core.sql
+
+<span class="cm"># MongoDB Oplog consistent backup:</span>
+mongodump --uri="mongodb://dba@mongo-rs0-1:27017/app" --oplog --gzip --out=./dump_20261208</div>
+        </div>
+      </div>
+    `)
+  },
+  {
+    id:'D27', group:'g4', tag:'new', title:'D27 Phase 9 · Local Audit Log Center (audit_log Redaction & Risk Tracking)',
+    desc:'Aligned with 30-safety.md §5: logs low-risk writes and above plus rejected dangerous actions, auto-redacts passwords to ***, captures client IP in headless mode, exports CSV / JSONL',
+    render: () => shell({
+      top:{env:'PROD',conn:'All Connections Audit',ver:'SQLite audit_log',db:'Security & Compliance',badge:'Passwords Auto-Redacted ***',badgeCls:'ok'},
+      rail:'sliders',
+      sb:{env:'PROD',conn:'Local Audit DB',ver:'30-safety §5',db:'audit_log'}
+    }, `
+      <div class="main-hdr">
+        <h3>Local Operation Audit Log Center (audit_log — Append-Only &amp; Tamper-Evident)</h3>
+        <div style="display:flex;gap:6px"><span class="subtab active">All Records</span><span class="subtab">High Risk / Destructive</span><span class="subtab">Blocked (rejected)</span><button class="btn sm primary">Export CSV / JSONL</button></div>
+      </div>
+      <div class="card" style="flex:1">
+        <table class="tbl mono">
+          <thead><tr><th>Time</th><th>Operator / Client IP</th><th>Env · Connection</th><th>Action / Risk</th><th>Redacted Statement Summary (stmt_hash)</th><th>Result / Duration</th></tr></thead>
+          <tbody>
+            <tr><td>10:04:18</td><td>dba_ops (198.51.100.14)</td><td><span class="chip danger">PROD</span> prod-mysql-ops</td><td><span class="chip warn">applyPlan · High Risk</span></td><td>ALTER TABLE orders_094 ADD INDEX idx_user_created...</td><td><span class="chip ok">ok · 1,420ms</span></td></tr>
+            <tr class="hl"><td>10:02:05</td><td>dba_ops (198.51.100.14)</td><td><span class="chip danger">PROD</span> prod-mysql-ops</td><td><span class="chip danger">exec · Destructive</span></td><td>DELETE FROM orders_001; (No top-level WHERE)</td><td><span class="chip danger">rejected (Iron Gate)</span></td></tr>
+            <tr><td>09:58:40</td><td>dba_ops (local)</td><td><span class="chip warn">STG</span> staging-mysql</td><td><span class="chip warn">exec · High Risk</span></td><td>ALTER USER 'app_ro'@'192.0.2.%' IDENTIFIED BY '***';</td><td><span class="chip ok">ok · 18ms</span></td></tr>
+            <tr><td>09:51:12</td><td>dba_ops (local)</td><td><span class="chip danger">PROD</span> prod-rs0</td><td><span class="chip warn">killOp · High Risk</span></td><td>db.adminCommand({ killOp: 1, op: "shard01:88412" })</td><td><span class="chip ok">ok · 9ms</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    `)
+  },
+];
+
+const ALL = [...window.__B1, ...window.__B2, ...BOARDS_END];
+const wrap = document.getElementById('canvasWrap');
+const strip = document.getElementById('anchorStrip');
+
+function renderAll() {
+  wrap.innerHTML = '';
+  strip.innerHTML = '';
+  ALL.forEach(b => {
+    const chip = document.createElement('a');
+    chip.href = '#artboard-' + b.id;
+    chip.className = 'anchor-chip ' + (b.tag === 'new' ? 'is-new' : b.tag === 'up' ? 'is-up' : '');
+    chip.textContent = b.id;
+    chip.title = b.title;
+    strip.appendChild(chip);
+
+    const sec = document.createElement('section');
+    sec.className = 'board';
+    sec.id = 'artboard-' + b.id;
+    sec.dataset.group = b.group;
+    sec.dataset.tag = b.tag || 'keep';
+    sec.dataset.search = (b.id + ' ' + b.title + ' ' + b.desc).toLowerCase();
+    const badge = b.tag === 'new' ? '<span class="badge-new">New</span>' : b.tag === 'up' ? '<span class="badge-up">Updated</span>' : '';
+    sec.innerHTML = `<div class="board-meta"><h2><span class="board-id">${b.id}</span><span>${b.title}</span>${badge}</h2><span class="board-desc">${b.desc}</span></div>${b.render()}`;
+    wrap.appendChild(sec);
+  });
+}
+
+let activeGroup = 'all';
+let onlyUpdated = false;
+let query = '';
+function applyFilter() {
+  document.querySelectorAll('.board').forEach(el => {
+    const gOk = activeGroup === 'all' || el.dataset.group === activeGroup;
+    const tOk = !onlyUpdated || el.dataset.tag !== 'keep';
+    const qOk = !query || el.dataset.search.includes(query);
+    el.classList.toggle('hidden', !(gOk && tOk && qOk));
+  });
+}
+
+document.querySelectorAll('.nav-pill[data-group]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.nav-pill[data-group]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeGroup = btn.dataset.group;
+    applyFilter();
+  });
+});
+document.getElementById('btnOnlyUpdated').addEventListener('click', (e) => {
+  onlyUpdated = !onlyUpdated;
+  e.currentTarget.classList.toggle('warn-active', onlyUpdated);
+  applyFilter();
+});
+document.getElementById('searchBoards').addEventListener('input', (e) => {
+  query = e.target.value.trim().toLowerCase();
+  applyFilter();
+});
+document.getElementById('btnTheme').addEventListener('click', (e) => {
+  const root = document.documentElement;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  e.currentTarget.textContent = next === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
+});
+
+renderAll();
+</script>
+</body>
+</html>

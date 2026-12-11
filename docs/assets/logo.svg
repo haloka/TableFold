@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bodyGrad" x1="28" y1="70" x2="165" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E6F0FF" />
+    </linearGradient>
+    <linearGradient id="headerGrad" x1="20" y1="74" x2="186" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D4ED8" />
+      <stop offset="100%" stop-color="#3B82F6" />
+    </linearGradient>
+    <linearGradient id="slice1Grad" x1="56" y1="186" x2="205" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D4ED8" />
+      <stop offset="55%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#60A5FA" />
+    </linearGradient>
+    <linearGradient id="slice2Grad" x1="65" y1="204" x2="222" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0284C7" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="slice3Grad" x1="80" y1="218" x2="240" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4" />
+      <stop offset="100%" stop-color="#67E8F9" />
+    </linearGradient>
+    <clipPath id="upperClip">
+      <path d="M 36 200 L 22.5 91 Q 20 74 36.5 69.5 L 167.5 34 Q 184 29.5 185.6 46 L 187 62 Z" />
+    </clipPath>
+    <clipPath id="slice1Clip">
+      <path d="M 36 200 L 162 168 Q 173 165 177 154 L 205 78 L 187 62 Z" />
+    </clipPath>
+    <clipPath id="headerClip">
+      <path d="M 16 64 L 194 16 L 198 63 L 22 111 Z" />
+    </clipPath>
+  </defs>
+
+  <!-- Layer 3: back cyan shard -->
+  <path d="M 72 220 L 195 190 Q 206 187 211 176 L 240 117 L 214 111 L 160 170 Z" fill="url(#slice3Grad)" />
+
+  <!-- Layer 2: mid azure shard -->
+  <path d="M 54 210 L 178 179 Q 189 176 194 165 L 223 97 L 197 91 L 142 154 Z" fill="url(#slice2Grad)" />
+
+  <!-- Subtle fold shadow beneath Layer 1 -->
+  <path d="M 44 198 L 166 167 Q 174 165 178 156 L 204 86 L 209 92 L 182 162 Q 177 173 166 176 L 48 205 Z" fill="#0F172A" opacity="0.22" />
+
+  <!-- Layer 1: front electric cobalt fold flap -->
+  <path d="M 36 200 L 162 168 Q 173 165 177 154 L 205 78 L 187 62 Z" fill="url(#slice1Grad)" />
+  <g clip-path="url(#slice1Clip)" stroke="#DBEAFE" stroke-width="6.5" stroke-linecap="round" opacity="0.92">
+    <line x1="88" y1="188" x2="122" y2="108" />
+    <line x1="132" y1="176" x2="168" y2="86" />
+    <line x1="64" y1="176" x2="198" y2="116" />
+  </g>
+  <path d="M 36 200 L 162 168 Q 173 165 177 154 L 205 78 L 187 62 Z" fill="none" stroke="#93C5FD" stroke-width="3.5" stroke-linejoin="round" />
+
+  <!-- Upper-left bright white table sheet + vivid cobalt header -->
+  <g clip-path="url(#upperClip)">
+    <rect x="14" y="24" width="184" height="184" fill="url(#bodyGrad)" />
+    <g stroke="#60A5FA" stroke-width="8" stroke-linecap="round">
+      <line x1="76" y1="59" x2="92" y2="186" />
+      <line x1="130" y1="44" x2="146" y2="171" />
+      <line x1="28" y1="142" x2="192" y2="97" />
+      <line x1="32" y1="176" x2="196" y2="131" />
+    </g>
+    <path d="M 16 64 L 194 16 L 198 63 L 22 111 Z" fill="url(#headerGrad)" />
+    <g clip-path="url(#headerClip)" stroke="#FFFFFF" stroke-width="8" stroke-linecap="butt" opacity="0.95">
+      <line x1="76" y1="59" x2="81" y2="98" />
+      <line x1="130" y1="44" x2="135" y2="83" />
+    </g>
+  </g>
+
+  <!-- Outer contour & luminous diagonal fold crease -->
+  <path d="M 36 200 L 22.5 91 Q 20 74 36.5 69.5 L 167.5 34 Q 184 29.5 185.6 46 L 187 62 Z" fill="none" stroke="#2563EB" stroke-width="5" stroke-linejoin="round" />
+  <line x1="37" y1="199" x2="186" y2="63" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" />
+</svg>

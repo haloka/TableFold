@@ -1,0 +1,20 @@
+export const common = {
+  langEnglish: 'English',
+  langZhCN: '简体中文',
+  followSystem: 'Follow System ({lang})',
+  authTokenPrompt: 'TableFold server requires an access token (TABLEFOLD_AUTH_TOKEN / startup log token):',
+  exportFailedHttp: 'Export failed (HTTP {status})',
+  errorBoundaryTitle: 'UI Rendering Error (Intercepted to prevent blank screen)',
+  errorBoundaryDesc:
+    'Your database connection profiles, sharding rules, and local SQLite catalog cache are safe. Click below to recover the UI or copy the stack trace for troubleshooting.',
+  errorBoundaryCopy: 'Copy Stack Trace',
+  errorBoundaryResetTabs: 'Reset Tabs & Reload',
+  errorBoundaryCloseTab: 'Close Current Tab',
+  errorBoundaryRecover: 'Recover UI',
+  rulePackCleared: 'Cleared rule pack for {schema} (reverted to default folding)',
+  rulePackSaved: 'Saved & applied to {schema}: {name} ({count} rules)',
+  rulePackValidated: 'Validation passed ({version}): {name} ({count} rules)',
+  currentSchemaFallback: 'current database',
+  manualWherePlaceholder: '/* enter exact condition manually (no PK / unique key) */',
+  manualWhereHint: '-- Note: Table lacks a primary key or non-null unique key. Complete the WHERE clause before running.',
+} as const;
