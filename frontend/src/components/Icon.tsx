@@ -178,6 +178,20 @@ const PATHS = {
       <circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none" />
     </>
   ),
+  server: (
+    <>
+      <rect x="2.2" y="2.5" width="11.6" height="4.5" rx="1.2" />
+      <rect x="2.2" y="9" width="11.6" height="4.5" rx="1.2" />
+      <circle cx="5" cy="4.75" r="0.8" fill="currentColor" stroke="none" />
+      <circle cx="5" cy="11.25" r="0.8" fill="currentColor" stroke="none" />
+    </>
+  ),
+  groupEnv: (
+    <>
+      <rect x="2" y="2.2" width="12" height="3.8" rx="1" />
+      <path d="M3.5 6v6.5h2.5M3.5 9.2h2.5M8 9.2h5.5M8 12.5h5.5" />
+    </>
+  ),
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof PATHS;

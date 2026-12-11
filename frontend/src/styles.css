@@ -201,6 +201,7 @@ kbd {
 }
 .icon-btn:hover:not(:disabled) { background: var(--raised); color: var(--text); }
 .icon-btn.sm { width: 24px; height: 24px; }
+.icon-btn.active { background: var(--accent-soft); color: var(--accent-text-2); border: 1px solid var(--accent-border); }
 .icon-btn:disabled { opacity: 0.4; }
 .select {
   height: 28px; padding: 0 6px;
@@ -686,6 +687,62 @@ kbd {
 }
 .tnode:hover .tnode-action, .tnode.active .tnode-action { opacity: 1; }
 .tnode-action:hover { background: var(--selected); border-color: var(--accent-border); }
+
+.tnode.conn-row.env-PROD,
+.tnode.conn-row.env-STAGING {
+  box-shadow: inset 2px 0 0 var(--env-solid);
+}
+.tnode.env-group-row {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+.tnode.env-group-row.env-PROD,
+.tnode.env-group-row.env-STAGING {
+  color: var(--env-text);
+}
+.tnode.env-group-row .env-dot {
+  width: 7px;
+  height: 7px;
+}
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  color: var(--text-2);
+}
+.conn-pill.alert {
+  font-weight: 700;
+  color: var(--env-text);
+  background: var(--env-bg);
+  border-color: var(--env-border);
+}
+.conn-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--env-solid);
+  flex: none;
+}
+.conn-lock-slot {
+  width: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  flex: none;
+}
 
 /* Redis Explorer & Value Viewer */
 .redis-explorer-bar {

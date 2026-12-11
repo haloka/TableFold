@@ -37150,7 +37150,8 @@
                               "fill": "$text-secondary",
                               "content": "roomcard_game_detail",
                               "fontFamily": "$font-mono",
-                              "fontSize": 11.5
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -37217,7 +37218,8 @@
                               "fill": "$text-secondary",
                               "content": "roomcard_room_cfg",
                               "fontFamily": "$font-mono",
-                              "fontSize": 11.5
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -37284,7 +37286,8 @@
                               "fill": "$text-secondary",
                               "content": "@user_bet_log",
                               "fontFamily": "$font-mono",
-                              "fontSize": 11.5
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -37351,7 +37354,8 @@
                               "fill": "$text-secondary",
                               "content": "sys_config",
                               "fontFamily": "$font-mono",
-                              "fontSize": 11.5
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -43264,7 +43268,8 @@
                                   "fill": "$text-secondary",
                                   "content": "标记 / 取消标记删除",
                                   "fontFamily": "$font-sans",
-                                  "fontSize": 11
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             },
@@ -43309,7 +43314,8 @@
                                   "fill": "$text-secondary",
                                   "content": "隔行多选（Shift 连续选）",
                                   "fontFamily": "$font-sans",
-                                  "fontSize": 11
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             },
@@ -43354,7 +43360,8 @@
                                   "fill": "$text-secondary",
                                   "content": "上下文菜单（详情移至 Space）",
                                   "fontFamily": "$font-sans",
-                                  "fontSize": 11
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             },
@@ -43399,7 +43406,8 @@
                                   "fill": "$text-secondary",
                                   "content": "撤销最近一条暂存标记",
                                   "fontFamily": "$font-sans",
-                                  "fontSize": 11
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             },
@@ -43472,6 +43480,2606 @@
                 },
                 "hy7GY": {
                   "content": "Audit Ready"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "myzI3",
+          "x": 3080,
+          "y": 6000,
+          "name": "S19 · Object Explorer v2 — Unified Engine+Env Pill & Env Grouping",
+          "theme": {
+            "mode": "dark"
+          },
+          "clip": true,
+          "width": 1440,
+          "height": 900,
+          "fill": "$bg-canvas",
+          "layout": "vertical",
+          "children": [
+            {
+              "id": "m5U66",
+              "type": "ref",
+              "ref": "lRCLt",
+              "name": "S18b TopBar",
+              "descendants": {
+                "m2cDEg": {
+                  "fill": "$ok"
+                },
+                "z29bpM": {
+                  "fill": "$ok-bg",
+                  "stroke": "$ok-border"
+                },
+                "EORCv": {
+                  "fill": "$ok",
+                  "content": "DEV"
+                },
+                "jIFIx": {
+                  "content": "007 游戏"
+                },
+                "auLt2": {
+                  "fill": "$engine-pg"
+                },
+                "r5SskT": {
+                  "content": "PG 16"
+                },
+                "BtcJU": {
+                  "content": "app_core/public"
+                },
+                "Xlnqo": {
+                  "content": "跳转到表、分表、列或命令..."
+                },
+                "oG4OL": {
+                  "content": "Read-Only"
+                }
+              }
+            },
+            {
+              "type": "frame",
+              "id": "T0GVxe",
+              "name": "S18b Shell Body",
+              "width": "fill_container",
+              "height": "fill_container",
+              "children": [
+                {
+                  "id": "uTp2o",
+                  "type": "ref",
+                  "ref": "zwBWn",
+                  "name": "S18b ActivityRail"
+                },
+                {
+                  "type": "frame",
+                  "id": "swbCH",
+                  "name": "S18b Showcase Canvas",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "layout": "vertical",
+                  "gap": 16,
+                  "padding": 20,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "j0pmnA",
+                      "name": "S19 Header Banner",
+                      "width": "fill_container",
+                      "justifyContent": "space_between",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "WoSLE",
+                          "name": "Banner Title Wrap",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "h7DsR",
+                              "name": "Banner Title",
+                              "fill": "$text-primary",
+                              "content": "S19 · Object Explorer v2 — Unified Engine+Env Pill & Environment Grouping",
+                              "fontFamily": "$font-sans",
+                              "fontSize": 16,
+                              "fontWeight": "700"
+                            },
+                            {
+                              "type": "text",
+                              "id": "KSu6p",
+                              "name": "Banner Sub",
+                              "fill": "$text-muted",
+                              "content": "Direction 1 merges Env + Dialect into a single aligned pill, reserves saturated colors strictly for environment safety, and adds optional Env Grouping.",
+                              "fontFamily": "$font-sans",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "LR0Hy",
+                          "name": "Banner Tag",
+                          "height": 24,
+                          "fill": "$accent-soft",
+                          "cornerRadius": 999,
+                          "stroke": "$border-accent",
+                          "strokeWidth": 1,
+                          "padding": [
+                            0,
+                            10
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "VtynA",
+                              "name": "Banner Tag Txt",
+                              "fill": "$accent-text",
+                              "content": "Direction 1 + Env Grouping",
+                              "fontFamily": "$font-mono",
+                              "fontSize": 11,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Zm63k",
+                      "name": "S19 Columns Row",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "gap": 16,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "NSjf4",
+                          "name": "Col 1 Flat Mode",
+                          "width": 310,
+                          "height": "fill_container",
+                          "fill": "$bg-panel",
+                          "cornerRadius": 10,
+                          "stroke": "$border-strong",
+                          "strokeWidth": 1,
+                          "layout": "vertical",
+                          "gap": 8,
+                          "padding": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "NK72r",
+                              "name": "Col 1 Caption",
+                              "width": "fill_container",
+                              "justifyContent": "space_between",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "KFKtc",
+                                  "name": "Col 1 Title",
+                                  "fill": "$text-primary",
+                                  "content": "Flat List (Default)",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "700"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "T0jSul",
+                                  "name": "Col 1 Sub",
+                                  "fill": "$text-muted",
+                                  "content": "groupByEnv = false",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 10.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "zmSZH",
+                              "name": "Flat Explorer Header",
+                              "width": "fill_container",
+                              "height": 30,
+                              "justifyContent": "space_between",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "JysTH",
+                                  "name": "Header Title",
+                                  "fill": "$text-muted",
+                                  "content": "OBJECT EXPLORER",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 11,
+                                  "fontWeight": "700",
+                                  "letterSpacing": 0.7
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "avcnW",
+                                  "name": "Header Actions",
+                                  "gap": 3,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "SXx4W",
+                                      "name": "Group By Env Toggle",
+                                      "width": 24,
+                                      "height": 24,
+                                      "fill": "#00000000",
+                                      "cornerRadius": 6,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "X1mFb",
+                                          "name": "Group Icon",
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "folder-tree",
+                                          "library": "lucide",
+                                          "fill": "$text-muted"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Ic5mS",
+                                      "name": "New Conn Btn",
+                                      "width": 24,
+                                      "height": 24,
+                                      "cornerRadius": 6,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "eTv7W",
+                                          "name": "Plus Icon",
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "plus",
+                                          "library": "lucide",
+                                          "fill": "$text-muted"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "ZKUVm",
+                                      "name": "Refresh Btn",
+                                      "width": 24,
+                                      "height": 24,
+                                      "cornerRadius": 6,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "C3qI8",
+                                          "name": "Refresh Icon",
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "refresh-cw",
+                                          "library": "lucide",
+                                          "fill": "$text-muted"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LQaL8",
+                              "name": "Flat Filter",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "$bg-canvas",
+                              "cornerRadius": 6,
+                              "stroke": "$border-strong",
+                              "strokeWidth": 1,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "H7GhF5",
+                                  "name": "Filter Icon",
+                                  "width": 13,
+                                  "height": 13,
+                                  "icon": "filter",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "s85Sa",
+                                  "name": "Filter Placeholder",
+                                  "fill": "$text-dim",
+                                  "content": "Filter tables / shards",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "B9nWc",
+                              "name": "Conn Row prod-orders",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "stroke": "$danger-solid",
+                              "strokeWidth": {
+                                "left": 2
+                              },
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                6
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "y3ofvF",
+                                  "name": "prod-orders Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "Q3fLQP",
+                                  "name": "prod-orders Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$danger"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "EtYUl",
+                                  "name": "prod-orders Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "prod-orders",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "ZpanM",
+                                  "name": "prod-orders Pill",
+                                  "height": 18,
+                                  "fill": "$danger-bg",
+                                  "cornerRadius": 4,
+                                  "stroke": "$danger-border",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "VQZai",
+                                      "name": "prod-orders Pill Txt",
+                                      "fill": "$danger",
+                                      "content": "PROD · MYSQL",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "700"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Yp2Q7",
+                                  "name": "prod-orders Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "tgEpF",
+                                      "name": "prod-orders Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Q9lBz",
+                              "name": "Conn Row 002 mysql",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "stroke": "$warn",
+                              "strokeWidth": {
+                                "left": 2
+                              },
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                6
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "aX2MD",
+                                  "name": "002 mysql Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "zwuaw",
+                                  "name": "002 mysql Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$warn"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Nqhzv",
+                                  "name": "002 mysql Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "002 mysql",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "bq7SZ",
+                                  "name": "002 mysql Pill",
+                                  "height": 18,
+                                  "fill": "$warn-bg",
+                                  "cornerRadius": 4,
+                                  "stroke": "$warn-border",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "s1wuO8",
+                                      "name": "002 mysql Pill Txt",
+                                      "fill": "$warn",
+                                      "content": "STG · MYSQL",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "700"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "M0sTmp",
+                                  "name": "002 mysql Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "OdUZc",
+                              "name": "Conn Row 007 游戏",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "$bg-selected",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                6
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "T87YS",
+                                  "name": "007 游戏 Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "QtOF0",
+                                  "name": "007 游戏 Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$accent-text"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "WIAsL",
+                                  "name": "007 游戏 Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "007 游戏",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "r4lilj",
+                                  "name": "007 游戏 Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "ellipse",
+                                      "id": "X2prR",
+                                      "name": "007 游戏 Env Dot",
+                                      "fill": "$ok",
+                                      "width": 6,
+                                      "height": 6
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "JiONW",
+                                      "name": "007 游戏 Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "PG",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "r6dFZB",
+                                  "name": "007 游戏 Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "b87Wcd",
+                                      "name": "007 游戏 Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "vkUCB",
+                              "name": "Conn Row 002 Mongo",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                6
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "HHocV",
+                                  "name": "002 Mongo Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "F9h7Ld",
+                                  "name": "002 Mongo Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$text-secondary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "BZmQx",
+                                  "name": "002 Mongo Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "002 Mongo",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "B3uso",
+                                  "name": "002 Mongo Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "ellipse",
+                                      "id": "KTkwu",
+                                      "name": "002 Mongo Env Dot",
+                                      "fill": "$ok",
+                                      "width": 6,
+                                      "height": 6
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "EkRVR",
+                                      "name": "002 Mongo Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "MONGO",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "BGDrr",
+                                  "name": "002 Mongo Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "lsnvt",
+                                      "name": "002 Mongo Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "X3MYH",
+                              "name": "Conn Row 002Redis",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                6
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "k7hUyb",
+                                  "name": "002Redis Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "Q9I5fZ",
+                                  "name": "002Redis Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$text-secondary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "wnvIF",
+                                  "name": "002Redis Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "002Redis",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "V9hr1",
+                                  "name": "002Redis Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "ellipse",
+                                      "id": "PVtYV",
+                                      "name": "002Redis Env Dot",
+                                      "fill": "$ok",
+                                      "width": 6,
+                                      "height": 6
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "gEum0",
+                                      "name": "002Redis Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "REDIS",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "x8YPmu",
+                                  "name": "002Redis Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "YEPDH",
+                                      "name": "002Redis Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "cOWcN",
+                              "name": "Conn Row 006-DEV",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                6
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "ryYXP",
+                                  "name": "006-DEV Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-down",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "y5vO3P",
+                                  "name": "006-DEV Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$text-secondary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "nkD6t",
+                                  "name": "006-DEV Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "006-DEV",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "MtZ2v",
+                                  "name": "006-DEV Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "ellipse",
+                                      "id": "phhGE",
+                                      "name": "006-DEV Env Dot",
+                                      "fill": "$ok",
+                                      "width": 6,
+                                      "height": 6
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "Fdalb",
+                                      "name": "006-DEV Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "REDIS",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "lK8ZN",
+                                  "name": "006-DEV Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "dUQCH",
+                                      "name": "006-DEV Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "qMWYI",
+                              "name": "Child DB Row db0",
+                              "width": "fill_container",
+                              "height": 26,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                18
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "iiN4R",
+                                  "name": "DB Chev",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "moL6p",
+                                  "name": "DB Icon",
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "database",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "VT2rS",
+                                  "name": "DB Name",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "db0",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "d5vJ6",
+                                  "name": "DB Meta",
+                                  "fill": "$text-muted",
+                                  "content": "1,420 keys",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "EpeR7",
+                              "name": "Conn Row 127.0.0.1",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                6
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "REG0M",
+                                  "name": "127.0.0.1 Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "HNk9T",
+                                  "name": "127.0.0.1 Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$text-secondary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "lijs2",
+                                  "name": "127.0.0.1 Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "127.0.0.1",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "vzsmz",
+                                  "name": "127.0.0.1 Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "ellipse",
+                                      "id": "avcZO",
+                                      "name": "127.0.0.1 Env Dot",
+                                      "fill": "$text-dim",
+                                      "width": 6,
+                                      "height": 6
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "ZPS9i",
+                                      "name": "127.0.0.1 Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "SQLITE",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Xtdr4",
+                                  "name": "127.0.0.1 Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "wU3n0",
+                                      "name": "127.0.0.1 Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Q0jNSi",
+                          "name": "Col 2 Grouped Mode",
+                          "width": 310,
+                          "height": "fill_container",
+                          "fill": "$bg-panel",
+                          "cornerRadius": 10,
+                          "stroke": "$border-strong",
+                          "strokeWidth": 1,
+                          "layout": "vertical",
+                          "gap": 8,
+                          "padding": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "V2ERyi",
+                              "name": "Col 2 Caption",
+                              "width": "fill_container",
+                              "justifyContent": "space_between",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "u90xR",
+                                  "name": "Col 2 Title",
+                                  "fill": "$text-primary",
+                                  "content": "Grouped by Env (ON)",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "700"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "TJ2Uc",
+                                  "name": "Col 2 Sub",
+                                  "fill": "$accent-text",
+                                  "content": "groupByEnv = true",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 10.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "r7TlV",
+                              "name": "Grouped Explorer Header",
+                              "width": "fill_container",
+                              "height": 30,
+                              "justifyContent": "space_between",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "v86lrj",
+                                  "name": "Header Title",
+                                  "fill": "$text-muted",
+                                  "content": "OBJECT EXPLORER",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 11,
+                                  "fontWeight": "700",
+                                  "letterSpacing": 0.7
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "n3YFv",
+                                  "name": "Header Actions",
+                                  "gap": 3,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "hxOud",
+                                      "name": "Group By Env Toggle",
+                                      "width": 24,
+                                      "height": 24,
+                                      "fill": "$accent-soft",
+                                      "cornerRadius": 6,
+                                      "stroke": "$border-accent",
+                                      "strokeWidth": 1,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "V0tI48",
+                                          "name": "Group Icon",
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "folder-tree",
+                                          "library": "lucide",
+                                          "fill": "$accent-text"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "CR1ly",
+                                      "name": "New Conn Btn",
+                                      "width": 24,
+                                      "height": 24,
+                                      "cornerRadius": 6,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "X1pV5",
+                                          "name": "Plus Icon",
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "plus",
+                                          "library": "lucide",
+                                          "fill": "$text-muted"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "SKxs3",
+                                      "name": "Refresh Btn",
+                                      "width": 24,
+                                      "height": 24,
+                                      "cornerRadius": 6,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "sp8w3",
+                                          "name": "Refresh Icon",
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "refresh-cw",
+                                          "library": "lucide",
+                                          "fill": "$text-muted"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "WxdXg",
+                              "name": "Grouped Filter",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "$bg-canvas",
+                              "cornerRadius": 6,
+                              "stroke": "$border-strong",
+                              "strokeWidth": 1,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "C7sHn",
+                                  "name": "Filter Icon",
+                                  "width": 13,
+                                  "height": 13,
+                                  "icon": "filter",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "F42fGl",
+                                  "name": "Filter Placeholder",
+                                  "fill": "$text-dim",
+                                  "content": "Filter tables / shards",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "iXh6W",
+                              "name": "Env Group PROD",
+                              "width": "fill_container",
+                              "height": 26,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                4
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "fGDJ3",
+                                  "name": "PROD Chev",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-down",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "ellipse",
+                                  "id": "tGj7U",
+                                  "name": "PROD Dot",
+                                  "fill": "$danger-solid",
+                                  "width": 7,
+                                  "height": 7
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "h19mf",
+                                  "name": "PROD Name",
+                                  "fill": "$danger",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "PROD",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 11,
+                                  "fontWeight": "700",
+                                  "letterSpacing": 0.6
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "p2U2m",
+                                  "name": "PROD Count",
+                                  "fill": "$text-muted",
+                                  "content": "1",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "rJzvL",
+                              "name": "Conn Row prod-orders",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "stroke": "$danger-solid",
+                              "strokeWidth": {
+                                "left": 2
+                              },
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "QmgnY",
+                                  "name": "prod-orders Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "o9G64",
+                                  "name": "prod-orders Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$danger"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "dKRjw",
+                                  "name": "prod-orders Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "prod-orders",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "F1ueIW",
+                                  "name": "prod-orders Pill",
+                                  "height": 18,
+                                  "fill": "$danger-bg",
+                                  "cornerRadius": 4,
+                                  "stroke": "$danger-border",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "u1GDhm",
+                                      "name": "prod-orders Pill Txt",
+                                      "fill": "$danger",
+                                      "content": "MYSQL",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "700"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Gqv8y",
+                                  "name": "prod-orders Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "TuRpb",
+                                      "name": "prod-orders Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "k6waM",
+                              "name": "Env Group STAGING",
+                              "width": "fill_container",
+                              "height": 26,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                4
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "EPbsq",
+                                  "name": "STAGING Chev",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-down",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "ellipse",
+                                  "id": "tw1DT",
+                                  "name": "STAGING Dot",
+                                  "fill": "$warn",
+                                  "width": 7,
+                                  "height": 7
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "x6eA9",
+                                  "name": "STAGING Name",
+                                  "fill": "$warn",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "STAGING",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 11,
+                                  "fontWeight": "700",
+                                  "letterSpacing": 0.6
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Hh9e9",
+                                  "name": "STAGING Count",
+                                  "fill": "$text-muted",
+                                  "content": "1",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "tM73v",
+                              "name": "Conn Row 002 mysql",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "stroke": "$warn",
+                              "strokeWidth": {
+                                "left": 2
+                              },
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "KX7pM",
+                                  "name": "002 mysql Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "gmfFs",
+                                  "name": "002 mysql Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$warn"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "u3CN7w",
+                                  "name": "002 mysql Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "002 mysql",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Gx329",
+                                  "name": "002 mysql Pill",
+                                  "height": 18,
+                                  "fill": "$warn-bg",
+                                  "cornerRadius": 4,
+                                  "stroke": "$warn-border",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "tGuyw",
+                                      "name": "002 mysql Pill Txt",
+                                      "fill": "$warn",
+                                      "content": "MYSQL",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "700"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "fzvTb",
+                                  "name": "002 mysql Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LcJVw",
+                              "name": "Env Group DEV",
+                              "width": "fill_container",
+                              "height": 26,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                4
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "tX60P",
+                                  "name": "DEV Chev",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-down",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "ellipse",
+                                  "id": "CIEhZ",
+                                  "name": "DEV Dot",
+                                  "fill": "$ok",
+                                  "width": 7,
+                                  "height": 7
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "I1uqwU",
+                                  "name": "DEV Name",
+                                  "fill": "$text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "DEV",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 11,
+                                  "fontWeight": "700",
+                                  "letterSpacing": 0.6
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "UZMMb",
+                                  "name": "DEV Count",
+                                  "fill": "$text-muted",
+                                  "content": "4",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "mIFc5",
+                              "name": "Conn Row 007 游戏",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "$bg-selected",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "pheJs",
+                                  "name": "007 游戏 Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "yAm6h",
+                                  "name": "007 游戏 Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$accent-text"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "yT3LS",
+                                  "name": "007 游戏 Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "007 游戏",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "qcLQ2",
+                                  "name": "007 游戏 Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "gaFsy",
+                                      "name": "007 游戏 Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "PG",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "awbVc",
+                                  "name": "007 游戏 Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "FJkZE",
+                                      "name": "007 游戏 Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "f6NIPB",
+                              "name": "Conn Row 002 Mongo",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "Pdwj6",
+                                  "name": "002 Mongo Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "tjwUS",
+                                  "name": "002 Mongo Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$text-secondary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "hFcHD",
+                                  "name": "002 Mongo Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "002 Mongo",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "tnKod",
+                                  "name": "002 Mongo Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "jFkAz",
+                                      "name": "002 Mongo Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "MONGO",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "r3zfF",
+                                  "name": "002 Mongo Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "dq1Q1",
+                                      "name": "002 Mongo Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "BGkBY",
+                              "name": "Conn Row 002Redis",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "Klzdc",
+                                  "name": "002Redis Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "oXfPl",
+                                  "name": "002Redis Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$text-secondary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "nZmP5",
+                                  "name": "002Redis Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "002Redis",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "i8Dueu",
+                                  "name": "002Redis Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "U05HX",
+                                      "name": "002Redis Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "REDIS",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "QhuTt",
+                                  "name": "002Redis Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "ZrNPD",
+                                      "name": "002Redis Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "QkZPx",
+                              "name": "Conn Row 006-DEV",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "rEVb5",
+                                  "name": "006-DEV Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "FnrOt",
+                                  "name": "006-DEV Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$text-secondary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "rnlC0",
+                                  "name": "006-DEV Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "006-DEV",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "qPzks",
+                                  "name": "006-DEV Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "wx16o",
+                                      "name": "006-DEV Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "REDIS",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "f1m2Jc",
+                                  "name": "006-DEV Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "ZleWs",
+                                      "name": "006-DEV Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "FskP6",
+                              "name": "Env Group LOCAL",
+                              "width": "fill_container",
+                              "height": 26,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                4
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "AfB6m",
+                                  "name": "LOCAL Chev",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-down",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "ellipse",
+                                  "id": "z8Z5uH",
+                                  "name": "LOCAL Dot",
+                                  "fill": "$text-dim",
+                                  "width": 7,
+                                  "height": 7
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "PvynA",
+                                  "name": "LOCAL Name",
+                                  "fill": "$text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "LOCAL",
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 11,
+                                  "fontWeight": "700",
+                                  "letterSpacing": 0.6
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Ssl8I",
+                                  "name": "LOCAL Count",
+                                  "fill": "$text-muted",
+                                  "content": "1",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "H5DsKy",
+                              "name": "Conn Row 127.0.0.1",
+                              "width": "fill_container",
+                              "height": 28,
+                              "fill": "#00000000",
+                              "cornerRadius": 4,
+                              "gap": 6,
+                              "padding": [
+                                0,
+                                8,
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "ncpq7",
+                                  "name": "127.0.0.1 Chevron",
+                                  "width": 12,
+                                  "height": 12,
+                                  "icon": "chevron-right",
+                                  "library": "lucide",
+                                  "fill": "$text-muted"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "ES6Ry",
+                                  "name": "127.0.0.1 Server Icon",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "server",
+                                  "library": "lucide",
+                                  "fill": "$text-secondary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "opPkb",
+                                  "name": "127.0.0.1 Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "127.0.0.1",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "B5Xqql",
+                                  "name": "127.0.0.1 Pill",
+                                  "height": 18,
+                                  "fill": "$bg-raised",
+                                  "cornerRadius": 4,
+                                  "stroke": "$border-strong",
+                                  "strokeWidth": 1,
+                                  "gap": 5,
+                                  "padding": [
+                                    0,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "spIkN",
+                                      "name": "127.0.0.1 Pill Txt",
+                                      "fill": "$text-secondary",
+                                      "content": "SQLITE",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "I1x9f2",
+                                  "name": "127.0.0.1 Lock Slot",
+                                  "width": 13,
+                                  "height": 13,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "d4QJx",
+                                      "name": "127.0.0.1 Lock",
+                                      "width": 12,
+                                      "height": 12,
+                                      "icon": "lock",
+                                      "library": "lucide",
+                                      "fill": "$text-muted"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "WLFo9",
+                          "name": "Col 3 Design Spec",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "fill": "$bg-panel",
+                          "cornerRadius": 10,
+                          "stroke": "$border-strong",
+                          "strokeWidth": 1,
+                          "layout": "vertical",
+                          "gap": 10,
+                          "padding": 14,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "aeVlH",
+                              "name": "Spec Header",
+                              "fill": "$text-primary",
+                              "content": "Visual & Interaction Spec",
+                              "fontFamily": "$font-sans",
+                              "fontSize": 13.5,
+                              "fontWeight": "700"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "PhhhX",
+                              "name": "Spec 1. Single-Channel Color Discipline",
+                              "width": "fill_container",
+                              "fill": "$bg-canvas",
+                              "cornerRadius": 8,
+                              "stroke": "$border-subtle",
+                              "strokeWidth": 1,
+                              "layout": "vertical",
+                              "gap": 6,
+                              "padding": 12,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "w5YFGE",
+                                  "name": "Spec Row Head",
+                                  "width": "fill_container",
+                                  "justifyContent": "space_between",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "l1YjmY",
+                                      "name": "Spec Title",
+                                      "fill": "$text-primary",
+                                      "content": "1. Single-Channel Color Discipline",
+                                      "fontFamily": "$font-sans",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "700"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "oinSu",
+                                      "name": "Spec Chip",
+                                      "height": 18,
+                                      "fill": "$bg-raised",
+                                      "cornerRadius": 4,
+                                      "stroke": "$border-strong",
+                                      "strokeWidth": 1,
+                                      "padding": [
+                                        0,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "y1b311",
+                                          "name": "Spec Chip Txt",
+                                          "fill": "$accent-text",
+                                          "content": "No Red/Green Clash",
+                                          "fontFamily": "$font-mono",
+                                          "fontSize": 10,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Xzdf9",
+                                  "name": "Spec Desc",
+                                  "fill": "$text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "High-saturation red/amber/green is reserved strictly for environment safety (PROD / STAGING / DEV). Dialect names render in neutral monospace text inside the pill so Redis-red or Mongo-green never conflicts with PROD-red.",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "J397SD",
+                              "name": "Spec 2. Unified Pill + Fixed 13px Lock Slot",
+                              "width": "fill_container",
+                              "fill": "$bg-canvas",
+                              "cornerRadius": 8,
+                              "stroke": "$border-subtle",
+                              "strokeWidth": 1,
+                              "layout": "vertical",
+                              "gap": 6,
+                              "padding": 12,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "oJnjl",
+                                  "name": "Spec Row Head",
+                                  "width": "fill_container",
+                                  "justifyContent": "space_between",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "zcbgw",
+                                      "name": "Spec Title",
+                                      "fill": "$text-primary",
+                                      "content": "2. Unified Pill + Fixed 13px Lock Slot",
+                                      "fontFamily": "$font-sans",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "700"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "GDpeg",
+                                      "name": "Spec Chip",
+                                      "height": 18,
+                                      "fill": "$bg-raised",
+                                      "cornerRadius": 4,
+                                      "stroke": "$border-strong",
+                                      "strokeWidth": 1,
+                                      "padding": [
+                                        0,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "XL6BZ",
+                                          "name": "Spec Chip Txt",
+                                          "fill": "$accent-text",
+                                          "content": "Plumb-Line Alignment",
+                                          "fontFamily": "$font-mono",
+                                          "fontSize": 10,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "yiyXE",
+                                  "name": "Spec Desc",
+                                  "fill": "$text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Every connection row shows exactly one right-side pill: calm dot + dialect (DEV/LOCAL) or tinted PROD · DIALECT / STG · DIALECT with a 2px left accent bar. A permanent 13px lock slot keeps all pills vertically aligned even on writable rows like 002 mysql.",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "hcjO2",
+                              "name": "Spec 3. Distinct Server vs Database Icons",
+                              "width": "fill_container",
+                              "fill": "$bg-canvas",
+                              "cornerRadius": 8,
+                              "stroke": "$border-subtle",
+                              "strokeWidth": 1,
+                              "layout": "vertical",
+                              "gap": 6,
+                              "padding": 12,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "pJdoG",
+                                  "name": "Spec Row Head",
+                                  "width": "fill_container",
+                                  "justifyContent": "space_between",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "saKSD",
+                                      "name": "Spec Title",
+                                      "fill": "$text-primary",
+                                      "content": "3. Distinct Server vs Database Icons",
+                                      "fontFamily": "$font-sans",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "700"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "QWXO2",
+                                      "name": "Spec Chip",
+                                      "height": 18,
+                                      "fill": "$bg-raised",
+                                      "cornerRadius": 4,
+                                      "stroke": "$border-strong",
+                                      "strokeWidth": 1,
+                                      "padding": [
+                                        0,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "B5318",
+                                          "name": "Spec Chip Txt",
+                                          "fill": "$accent-text",
+                                          "content": "server vs database",
+                                          "fontFamily": "$font-mono",
+                                          "fontSize": 10,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "m1xYEp",
+                                  "name": "Spec Desc",
+                                  "fill": "$text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Connection roots use the stacked server icon, while expanded schemas/databases (e.g. db0, app_core) keep the database cylinder icon so depth-0 and depth-1 nodes are immediately distinguishable.",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "eVwFY",
+                              "name": "Spec 4. Optional Environment Grouping",
+                              "width": "fill_container",
+                              "fill": "$bg-canvas",
+                              "cornerRadius": 8,
+                              "stroke": "$border-subtle",
+                              "strokeWidth": 1,
+                              "layout": "vertical",
+                              "gap": 6,
+                              "padding": 12,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "qZjWk",
+                                  "name": "Spec Row Head",
+                                  "width": "fill_container",
+                                  "justifyContent": "space_between",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "XEsxL",
+                                      "name": "Spec Title",
+                                      "fill": "$text-primary",
+                                      "content": "4. Optional Environment Grouping",
+                                      "fontFamily": "$font-sans",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "700"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "LIWbA",
+                                      "name": "Spec Chip",
+                                      "height": 18,
+                                      "fill": "$bg-raised",
+                                      "cornerRadius": 4,
+                                      "stroke": "$border-strong",
+                                      "strokeWidth": 1,
+                                      "padding": [
+                                        0,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "cBZ6z",
+                                          "name": "Spec Chip Txt",
+                                          "fill": "$accent-text",
+                                          "content": "tf.explorerGroupByEnv",
+                                          "fontFamily": "$font-mono",
+                                          "fontSize": 10,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "kKAOc",
+                                  "name": "Spec Desc",
+                                  "fill": "$text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Header toggle & connection context menu switch between flat order and PROD → STAGING → DEV → LOCAL groups. Grouped rows omit the redundant env dot/prefix. Switching via TopBar or Ctrl+P auto-expands any collapsed env group.",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-sans",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "m1WHrx",
+              "type": "ref",
+              "ref": "nRGrn",
+              "name": "S18b StatusBar",
+              "descendants": {
+                "KPzar": {
+                  "fill": "$ok"
+                },
+                "kYvCQ": {
+                  "content": "DEV · 007 游戏"
+                },
+                "g8d83k": {
+                  "content": "PostgreSQL 16.4 · Object Explorer v2"
+                },
+                "a0QjJp": {
+                  "content": "app_core/public · Read-Only"
+                },
+                "RurMy": {
+                  "content": "7 Connections · 4 Envs"
+                },
+                "hy7GY": {
+                  "content": "0 Jobs · Ready"
                 }
               }
             }

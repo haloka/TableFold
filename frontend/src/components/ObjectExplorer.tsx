@@ -87,6 +87,7 @@ interface ObjectExplorerProps {
 }
 
 type Kind =
+  | 'envGroup'
   | 'conn'
   | 'refreshDbs'
   | 'pgdb'
@@ -126,6 +127,8 @@ interface FlatNode {
   redisSearchItem?: RedisSearchKeyItem;
   redisHiddenCount?: number;
   isSingleRedisKey?: boolean;
+  envTag?: ConnectionInfo['env'];
+  inEnvGroup?: boolean;
   meta?: string;
 }
 
@@ -176,6 +179,58 @@ function redisTypePillClass(t: string): string {
   }
   return '';
 }
+
+function connDialectShort(dialect: ConnectionInfo['dialect']): string {
+  switch (dialect) {
+    case 'postgres':
+      return 'PG';
+    case 'mongodb':
+      return 'MONGO';
+    case 'sqlite':
+      return 'SQLITE';
+    case 'redis':
+      return 'REDIS';
+    case 'mariadb':
+      return 'MARIADB';
+    default:
+      return 'MYSQL';
+  }
+}
+
+function connDialectFull(dialect: ConnectionInfo['dialect']): string {
+  switch (dialect) {
+    case 'postgres':
+      return 'PostgreSQL';
+    case 'mongodb':
+      return 'MongoDB';
+    case 'sqlite':
+      return 'SQLite';
+    case 'redis':
+      return 'Redis';
+    case 'mariadb':
+      return 'MariaDB';
+    default:
+      return 'MySQL';
+  }
+}
+
+function formatConnVersionLabel(conn: ConnectionInfo): string {
+  const full = connDialectFull(conn.dialect);
+  const raw = (conn.serverVersion || '').trim();
+  if (!raw || raw.toLowerCase() === conn.dialect.toLowerCase()) return full;
+  if (raw.toLowerCase().includes(full.toLowerCase()) || raw.toLowerCase().includes(conn.dialect.toLowerCase())) {
+    return raw;
+  }
+  return `${full} ${raw}`;
+}
+
+function connEnvShort(env: ConnectionInfo['env']): string {
+  if (env === 'STAGING') return 'STG';
+  if (env === 'LOCAL') return 'LOC';
+  return env;
+}
+
+const ENV_GROUP_ORDER: readonly ConnectionInfo['env'][] = ['PROD', 'STAGING', 'DEV', 'LOCAL'];
 
 function matches(
   g: GroupInfo,
@@ -254,9 +309,31 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
   const [redisTypeFilter, setRedisTypeFilter] = useState<string>('');
   const [liveSearch, setLiveSearch] = useState<LiveRedisSearchState | null>(null);
   const [searchCollapsed, setSearchCollapsed] = useState<Set<string>>(() => new Set());
+  const [groupByEnv, setGroupByEnv] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('tf.explorerGroupByEnv') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [collapsedEnvs, setCollapsedEnvs] = useState<Set<string>>(() => new Set());
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const searchSeqRef = useRef(0);
+  const connectionsRef = useRef(connections);
+  connectionsRef.current = connections;
+
+  const toggleGroupByEnv = () => {
+    setGroupByEnv((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem('tf.explorerGroupByEnv', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const changeRedisViewMode = (mode: 'tree' | 'patterns') => {
     setRedisViewMode(mode);
@@ -313,7 +390,19 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
   const rawFilter = filter.trim();
   const q = rawFilter.toLowerCase();
   const activeConn = connections.find((c) => c.id === activeConnId);
+  const activeConnEnv = activeConn?.env;
   const isActiveRedis = activeConn?.dialect === 'redis';
+
+  useEffect(() => {
+    if (!activeConnEnv) return;
+    setCollapsedEnvs((prev) => {
+      const key = `env:${activeConnEnv}`;
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+  }, [activeConnId, activeConnEnv]);
 
   const runLiveSearch = async (
     append = false,
@@ -833,22 +922,22 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       }
     };
 
-    for (const conn of connections) {
+    const pushConnBranch = (conn: ConnectionInfo, connDepth: number, inEnvGroup: boolean) => {
       const cid = `c:${conn.id}`;
       const connOpen = q ? conn.id === activeConnId : expanded.has(cid);
-      out.push({ id: cid, kind: 'conn', depth: 0, label: conn.name, expandable: true, expanded: connOpen, conn });
-      if (!connOpen) continue;
+      out.push({ id: cid, kind: 'conn', depth: connDepth, label: conn.name, expandable: true, expanded: connOpen, conn, inEnvGroup });
+      if (!connOpen) return;
       if (conn.databases.length === 0 && !demoMode) {
         out.push({
           id: `nodbs:${conn.id}`,
           kind: 'refreshDbs',
-          depth: 1,
+          depth: connDepth + 1,
           label: refreshingConns.has(conn.id) ? t('explorer.fetchingDbs') : t('explorer.noDbsClickRefresh'),
           expandable: false,
           expanded: false,
           conn,
         });
-        continue;
+        return;
       }
       if (!demoMode && conn.dialect === 'postgres') {
         const activePgDb = conn.id === activeConnId && activeDb ? splitPgScope(activeDb, conn.defaultDatabase, conn.databases).database : '';
@@ -858,7 +947,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
           out.push({
             id: pgId,
             kind: 'pgdb',
-            depth: 1,
+            depth: connDepth + 1,
             label: pgDb,
             expandable: true,
             expanded: pgOpen,
@@ -870,15 +959,15 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
           const dbKey = `${conn.id}:${pgDb}`;
           const cachedSchemas = pgSchemasByDb?.[dbKey];
           if (loadingPgDbs?.has(dbKey) && (!cachedSchemas || cachedSchemas.length === 0)) {
-            out.push({ id: `${pgId}:loading`, kind: 'hint', depth: 2, label: t('explorer.loadingSchemas'), expandable: false, expanded: false, conn });
+            out.push({ id: `${pgId}:loading`, kind: 'hint', depth: connDepth + 2, label: t('explorer.loadingSchemas'), expandable: false, expanded: false, conn });
             continue;
           }
           const schemas = cachedSchemas && cachedSchemas.length > 0 ? cachedSchemas : ['public'];
           for (const nsp of schemas) {
-            pushDbBranch(conn, `${pgDb}/${nsp}`, nsp, 2, pgDb);
+            pushDbBranch(conn, `${pgDb}/${nsp}`, nsp, connDepth + 2, pgDb);
           }
         }
-        continue;
+        return;
       }
       if (conn.dialect === 'redis') {
         const sortedDbs = sortRedisDbs(conn.databases);
@@ -903,14 +992,14 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
         });
         for (const db of visibleDbs) {
           const cnt = ks && Object.keys(ks).length > 0 ? (ks[db] ?? 0) : undefined;
-          pushRedisDbBranch(conn, db, 1, cnt, precomputedByDb.get(db));
+          pushRedisDbBranch(conn, db, connDepth + 1, cnt, precomputedByDb.get(db));
         }
         const hiddenCount = sortedDbs.length - visibleDbs.length;
         if (hiddenCount > 0 && !rawFilter) {
           out.push({
             id: `redis-hidden:${conn.id}`,
             kind: 'redisToggleEmpty',
-            depth: 1,
+            depth: connDepth + 1,
             label: t('explorer.redisEmptyHiddenHint', { count: hiddenCount }),
             expandable: false,
             expanded: false,
@@ -918,14 +1007,51 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
             redisHiddenCount: hiddenCount,
           });
         }
-        continue;
+        return;
       }
       for (const db of conn.databases) {
-        pushDbBranch(conn, db, db, 1);
+        pushDbBranch(conn, db, db, connDepth + 1);
+      }
+    };
+
+    if (!groupByEnv) {
+      for (const conn of connections) {
+        pushConnBranch(conn, 0, false);
+      }
+    } else {
+      const buckets = new Map<ConnectionInfo['env'], ConnectionInfo[]>();
+      for (const conn of connections) {
+        const list = buckets.get(conn.env) ?? [];
+        list.push(conn);
+        buckets.set(conn.env, list);
+      }
+      const orderedEnvs: ConnectionInfo['env'][] = [
+        ...ENV_GROUP_ORDER.filter((env) => buckets.has(env)),
+        ...Array.from(buckets.keys()).filter((env) => !ENV_GROUP_ORDER.includes(env)),
+      ];
+      for (const env of orderedEnvs) {
+        const list = buckets.get(env)!;
+        const envId = `env:${env}`;
+        const envOpen = q ? list.some((c) => c.id === activeConnId) || !collapsedEnvs.has(envId) : !collapsedEnvs.has(envId);
+        out.push({
+          id: envId,
+          kind: 'envGroup',
+          depth: 0,
+          label: env,
+          expandable: true,
+          expanded: envOpen,
+          conn: list[0],
+          envTag: env,
+          meta: String(list.length),
+        });
+        if (!envOpen) continue;
+        for (const conn of list) {
+          pushConnBranch(conn, 1, true);
+        }
       }
     }
     return out;
-  }, [connections, expanded, q, rawFilter, activeConnId, activeConn, activeDb, activeLiveSearch, searchCollapsed, groupsForDb, loadedDbs, syncingDbs, refreshingConns, pgSchemasByDb, loadingPgDbs, driftByDb, demoMode, remoteShards, redisKeyspace, redisViewMode, redisNonEmptyOnly, redisCaseInsensitive, locale, t]);
+  }, [connections, expanded, groupByEnv, collapsedEnvs, q, rawFilter, activeConnId, activeConn, activeDb, activeLiveSearch, searchCollapsed, groupsForDb, loadedDbs, syncingDbs, refreshingConns, pgSchemasByDb, loadingPgDbs, driftByDb, demoMode, remoteShards, redisKeyspace, redisViewMode, redisNonEmptyOnly, redisCaseInsensitive, locale, t]);
 
   const virt = useVirtualizer({
     count: nodes.length,
@@ -940,6 +1066,16 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
 
   useEffect(() => {
     if (!reveal) return;
+    const targetConn = connectionsRef.current.find((c) => c.id === reveal.connId);
+    if (targetConn) {
+      setCollapsedEnvs((prev) => {
+        const key = `env:${targetConn.env}`;
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
     const gid = `g:${reveal.connId}:${reveal.db}:${reveal.groupKey}`;
     setFilter(reveal.physical ?? '');
     if (reveal.physical && !demoMode) {
@@ -967,6 +1103,15 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
   }, [selected, nodes, virt]);
 
   const toggle = (n: FlatNode) => {
+    if (n.kind === 'envGroup') {
+      setCollapsedEnvs((prev) => {
+        const next = new Set(prev);
+        if (next.has(n.id)) next.delete(n.id);
+        else next.add(n.id);
+        return next;
+      });
+      return;
+    }
     if (n.kind === 'redisSearchFolder') {
       setSearchCollapsed((prev) => {
         const next = new Set(prev);
@@ -1028,7 +1173,17 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
     setSelected(n.id);
     const tblRef = tableRef(n);
     let items: MenuItem[] = [];
-    if (n.kind === 'conn' && n.conn.dialect === 'redis') {
+    if (n.kind === 'envGroup') {
+      items = [
+        {
+          label: n.expanded ? t('explorer.ctxCollapseEnvGroup') : t('explorer.ctxExpandEnvGroup'),
+          onSelect: () => toggle(n),
+        },
+        { label: t('explorer.ctxDisableEnvGrouping'), onSelect: toggleGroupByEnv },
+        { separator: true },
+        { label: t('explorer.manageConnTitle'), onSelect: props.onNewConnection },
+      ];
+    } else if (n.kind === 'conn' && n.conn.dialect === 'redis') {
       const firstDb = sortRedisDbs(n.conn.databases)[0] ?? 'db0';
       items = [
         { label: t('explorer.ctxUseConn'), onSelect: () => props.onUseConnection(n.conn.id, firstDb) },
@@ -1043,6 +1198,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
         { label: t('explorer.ctxRedisMemReport'), onSelect: () => props.onCapacity(n.conn.id, firstDb) },
         { separator: true },
         { label: t('explorer.ctxRedisResampleKeys'), onSelect: () => props.onSyncDb(n.conn.id, firstDb) },
+        { label: groupByEnv ? t('explorer.ctxDisableEnvGrouping') : t('explorer.ctxEnableEnvGrouping'), onSelect: toggleGroupByEnv },
         ...(props.onEditConnection
           ? [{ label: t('explorer.ctxEditConn'), onSelect: () => props.onEditConnection!(n.conn.id) }]
           : []),
@@ -1071,6 +1227,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
         { label: t('explorer.ctxCapacityReport'), onSelect: () => props.onCapacity(n.conn.id, firstScope) },
         { separator: true },
         { label: t('explorer.ctxRefreshCatalog'), onSelect: props.onRefresh },
+        { label: groupByEnv ? t('explorer.ctxDisableEnvGrouping') : t('explorer.ctxEnableEnvGrouping'), onSelect: toggleGroupByEnv },
         ...(props.onEditConnection
           ? [{ label: t('explorer.ctxEditConn'), onSelect: () => props.onEditConnection!(n.conn.id) }]
           : []),
@@ -1407,7 +1564,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       if (props.onOpenRedisKey) props.onOpenRedisKey(n.conn.id, n.db, n.redisSearchItem.key);
       return;
     }
-    if (n.kind === 'conn' || n.kind === 'pgdb' || n.kind === 'db') {
+    if (n.kind === 'envGroup' || n.kind === 'conn' || n.kind === 'pgdb' || n.kind === 'db') {
       toggle(n);
       return;
     }
@@ -1474,6 +1631,16 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       <div className="side-head">
         <span className="side-title">{t('explorer.title')}</span>
         <span style={{ display: 'flex', gap: 2 }}>
+          <button
+            type="button"
+            className={`icon-btn sm ${groupByEnv ? 'active' : ''}`}
+            aria-label={t('explorer.groupByEnvTitle')}
+            aria-pressed={groupByEnv}
+            title={t('explorer.groupByEnvTitle')}
+            onClick={toggleGroupByEnv}
+          >
+            <Icon name="groupEnv" size={15} />
+          </button>
           <button className="icon-btn sm" aria-label={t('explorer.manageConnTitle')} title={t('explorer.manageConnTitle')} onClick={props.onNewConnection}>
             <Icon name="plus" size={15} />
           </button>
@@ -1844,7 +2011,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
 }
 
 const KIND_ICON: Partial<Record<Kind, IconName>> = {
-  conn: 'database',
+  conn: 'server',
   refreshDbs: 'refresh',
   pgdb: 'database',
   db: 'database',
@@ -1877,9 +2044,38 @@ interface TreeRowProps {
 function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleClick, onScanFolder, onContextMenu }: TreeRowProps) {
   const pad = 4 + n.depth * 12 + (n.expandable ? 0 : 18);
   const g = n.group;
+  if (n.kind === 'envGroup' && n.envTag) {
+    return (
+      <div
+        className={`tnode env-group-row env-${n.envTag} ${active ? 'active' : ''}`}
+        style={{ top, height, paddingLeft: pad }}
+        role="treeitem"
+        aria-level={n.depth + 1}
+        aria-expanded={n.expanded}
+        aria-selected={active}
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+      >
+        <span className="chev">
+          <Icon name={n.expanded ? 'chevronDown' : 'chevronRight'} size={12} />
+        </span>
+        <span className="env-dot" />
+        <span className="label">{n.label}</span>
+        {n.meta && <span className="count">{n.meta}</span>}
+      </div>
+    );
+  }
   let icon: IconName | undefined = KIND_ICON[n.kind];
   let iconColor = 'var(--muted)';
-  if (n.kind === 'conn') iconColor = 'var(--env-solid)';
+  if (n.kind === 'conn') {
+    iconColor = active
+      ? 'var(--accent-text-2)'
+      : n.conn.env === 'PROD'
+        ? 'var(--danger)'
+        : n.conn.env === 'STAGING'
+          ? 'var(--warn)'
+          : 'var(--text-2)';
+  }
   if (n.kind === 'db' && n.pgDb) icon = 'layers';
   if (n.kind === 'shard' && n.conn.dialect !== 'redis') icon = 'table';
   if (n.kind === 'shard' && n.conn.dialect === 'redis') iconColor = 'var(--syn-string)';
@@ -1939,21 +2135,33 @@ function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleCli
   }
 
   const rowTitle =
-    n.kind === 'redisFolder' && n.redisFolder
-      ? t('explorer.redisFolderTitleTip', { prefix: n.redisFolder.prefix })
-      : n.kind === 'redisSearchFolder' && n.redisSearchFolder
-        ? t('explorer.redisFolderTitleTip', { prefix: n.redisSearchFolder.prefix })
-        : n.kind === 'redisSearchKey' && n.redisSearchItem
-          ? t('explorer.redisKeyTitleTip', { name: n.redisSearchItem.key })
-          : n.conn.dialect === 'redis' && (n.kind === 'shard' || (n.kind === 'group' && (n.isSingleRedisKey || g?.kind === 'single')))
-            ? t('explorer.redisKeyTitleTip', { name: n.physical ?? g?.templateName ?? n.label })
-            : g && n.kind === 'group'
-              ? t('explorer.groupTitleTip', { name: g.displayName })
-              : undefined;
+    n.kind === 'conn'
+      ? `${n.conn.name} — ${formatConnVersionLabel(n.conn)} · ${n.conn.env} · ${n.conn.readOnly ? t('explorer.connReadOnlyTip') : t('explorer.connReadWriteTip')}`
+      : n.kind === 'redisFolder' && n.redisFolder
+        ? t('explorer.redisFolderTitleTip', { prefix: n.redisFolder.prefix })
+        : n.kind === 'redisSearchFolder' && n.redisSearchFolder
+          ? t('explorer.redisFolderTitleTip', { prefix: n.redisSearchFolder.prefix })
+          : n.kind === 'redisSearchKey' && n.redisSearchItem
+            ? t('explorer.redisKeyTitleTip', { name: n.redisSearchItem.key })
+            : n.conn.dialect === 'redis' && (n.kind === 'shard' || (n.kind === 'group' && (n.isSingleRedisKey || g?.kind === 'single')))
+              ? t('explorer.redisKeyTitleTip', { name: n.physical ?? g?.templateName ?? n.label })
+              : g && n.kind === 'group'
+                ? t('explorer.groupTitleTip', { name: g.displayName })
+                : undefined;
+
+  const isConnAlertEnv = n.kind === 'conn' && (n.conn.env === 'PROD' || n.conn.env === 'STAGING');
+  const connPillLabel =
+    n.kind === 'conn'
+      ? n.inEnvGroup
+        ? connDialectShort(n.conn.dialect)
+        : isConnAlertEnv
+          ? `${connEnvShort(n.conn.env)} · ${connDialectShort(n.conn.dialect)}`
+          : connDialectShort(n.conn.dialect)
+      : '';
 
   return (
     <div
-      className={`tnode ${active ? 'active' : ''} ${n.kind === 'conn' ? `env-${n.conn.env}` : ''} ${n.redisSearchItem?.exactMatch ? 'redis-exact-hit' : ''}`}
+      className={`tnode ${active ? 'active' : ''} ${n.kind === 'conn' ? `conn-row env-${n.conn.env}` : ''} ${n.redisSearchItem?.exactMatch ? 'redis-exact-hit' : ''}`}
       style={{ top, height, paddingLeft: pad }}
       role="treeitem"
       aria-level={n.depth + 1}
@@ -1971,10 +2179,17 @@ function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleCli
       )}
       {icon && <Icon name={icon} size={n.kind === 'col' || n.kind === 'idx' ? 13 : 15} style={{ color: iconColor }} />}
       <span className={`label ${mono ? 'mono' : ''}`}>{n.label}</span>
-      {n.kind === 'conn' && <span className="env-tag">{n.conn.env}</span>}
-      {n.kind === 'conn' && n.conn.dialect === 'sqlite' && <span className="node-badge">SQLite</span>}
-      {n.kind === 'conn' && n.conn.dialect === 'redis' && <span className="node-badge">Redis</span>}
-      {n.kind === 'conn' && n.conn.readOnly && <Icon name="lock" size={12} style={{ color: 'var(--muted)' }} />}
+      {n.kind === 'conn' && (
+        <>
+          <span className={`conn-pill ${isConnAlertEnv ? 'alert' : 'calm'}`}>
+            {!n.inEnvGroup && !isConnAlertEnv && <span className="conn-pill-dot" />}
+            <span>{connPillLabel}</span>
+          </span>
+          <span className="conn-lock-slot" aria-hidden="true">
+            {n.conn.readOnly && <Icon name="lock" size={12} />}
+          </span>
+        </>
+      )}
       {n.kind === 'group' && g?.kind === 'rule' && <span className="tag rule">{t('explorer.tagRule')}</span>}
       {n.kind === 'group' && g?.kind === 'auto' && !g.noPK && <span className="tag">{t('explorer.tagAuto')}</span>}
       {n.kind === 'group' && g?.noPK && <span className="tag warn">{t('explorer.tagNoPk')}</span>}
