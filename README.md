@@ -26,7 +26,7 @@
 
 General-purpose database clients assume a database contains dozens or hundreds of tables. When a production database grows to **60,000+ date/hash-sharded tables** and **multi-gigabyte single tables**, loading full `INFORMATION_SCHEMA` row/byte stats on connect, rendering massive DOM trees, or firing implicit `SELECT COUNT(*)` and deep `OFFSET` queries freezes both your client and the database server.
 
-**TableFold** is engineered from the ground up in **Pure Go (zero CGO) + Wails v3 + React + CodeMirror 6 + local SQLite FTS5** to keep both desktop and intranet bastion workflows instant and safe at scale.
+**TableFold** is engineered from the ground up in **Pure Go (zero CGO on Windows / native macOS Apple Silicon) + Wails v3 + React + CodeMirror 6 + local SQLite FTS5** to keep desktop database and DBA workflows instant and safe at scale.
 
 | Dimension | Traditional Clients (DBeaver / Navicat / DataGrip) | TableFold |
 | :--- | :--- | :--- |
@@ -35,7 +35,7 @@ General-purpose database clients assume a database contains dozens or hundreds o
 | **Data Mutation Safety** | Silent in-place cell editing risks accidental table-wide mistakes | **No silent edits**: double-click generates reviewable `UPDATE` / `$set` / `SET ... KEEPTTL` / `HSET` (PK → UK → manual `WHERE` placeholder) |
 | **Sharded Queries** | Manual `UNION ALL` across dozens/hundreds of tables | **Sharding Rule Pack v2** YAML templates + `@logical_table` `RoutingBar` + bounded worker-pool fan-out |
 | **Multi-Engine DBA Depth** | Generic lowest-common-denominator tabs | Engine-native internals (**InnoDB deadlock replay**, **PG XID/bloat & `BUFFERS`**, **SQLite `dbstat`/12-step rebuild**, **Mongo Pipeline Studio**, **Redis KeyFold / BigKey / Cluster Slots**) |
-| **VPN / Bastion Delivery** | Desktop-only; large exports crawl over VPN | **Dual Delivery**: Native macOS/Windows desktop app **OR** single-binary Linux/Docker headless server (`cmd/server`) |
+| **Native Desktop Delivery** | Heavy JVM/Electron runtimes and multi-hundred-MB installers | **Lightweight Native Desktop**: Standalone **macOS (Apple Silicon `.dmg`)** and **Windows (`amd64` installer & portable `.zip`)** binaries via Wails v3 |
 
 ---
 
@@ -157,7 +157,7 @@ See the full [Sharding Rule Pack v2 Manual](./docs/sharding-rules.md) for all 9 
 ```mermaid
 flowchart TD
     UI["React 18 + TypeScript + CodeMirror 6 + TanStack Virtual"]
-    Bridge["Transport Adapter: Wails v3 Bindings (Desktop) / HTTP + WebSocket (Bastion Server)"]
+    Bridge["Wails v3 Desktop Bridge (Native Bindings)"]
 
     subgraph Core["Pure-Go Core Engine (Zero CGO)"]
         Meta["Metadata & Folding\n(2-stage sync · FTS5 <20ms · prefix/rule folding)"]
@@ -179,48 +179,34 @@ flowchart TD
 
 - **Read-Only Double Lock**: Session-level read-only (`SET SESSION TRANSACTION READ ONLY` / `mode=ro&immutable=1` / Redis `READONLY` & `@read` allowlist) combined with lexical top-level `WHERE` / empty-filter / Redis `KEYS *` & `FLUSH*` guards on `PROD`.
 - **Encrypted Secrets**: OS Keyring (`go-keyring`) with Argon2id + AES-256-GCM encrypted vault fallback; SSH private keys forwarded in memory without local port clashes.
-- **Bastion Hardening**: Non-loopback listens in `cmd/server` automatically enforce `TABLEFOLD_AUTH_TOKEN` authentication; external CLI tools only generate copyable commands with `--ask-pass` / env placeholders.
+- **Safe External CLI Generation**: External DBA tools (`gh-ost`, `mysqldump`, `pg_dump`, `mongodump`, `redis-cli --rdb`) generate copyable commands with `--ask-pass` / env placeholders (`REDISCLI_AUTH`, etc.) without exposing plaintext passwords.
 
 ---
 
 ## Quick Start
 
-### 1. Download Prebuilt Binaries (Recommended)
+### 1. Download Desktop Installers (Recommended)
 
-Grab prebuilt archives for **macOS (Universal)**, **Windows (amd64)**, and **Linux Headless Server** from [GitHub Releases](https://github.com/haloka/TableFold/releases).
+Grab prebuilt desktop installers from [GitHub Releases](https://github.com/haloka/TableFold/releases):
+
+- **macOS (Apple Silicon / `arm64`)**: `TableFold-darwin-arm64.dmg`
+- **Windows (`amd64`)**: `TableFold-windows-amd64-installer.exe` (NSIS installer) or `TableFold-windows-amd64-portable.zip` (portable executable)
 
 > **Try it with zero databases installed**: Launch TableFold with no saved connections to explore the built-in interactive **Demo Mode** (59,000+ sharded tables and logical key groups across MySQL, PostgreSQL, SQLite, MongoDB, and Redis/Valkey).
 
-### 2. Headless Bastion / Docker Mode
+### 2. Build & Run from Source
 
-Run TableFold directly on an intranet bastion host so large queries and streaming exports stay inside your VPC:
-
-```bash
-docker run --rm -p 8080:8080 \
-  -e TABLEFOLD_AUTH_TOKEN="replace-with-strong-token" \
-  -v tablefold_data:/root/.tablefold \
-  ghcr.io/haloka/tablefold:latest
-```
-
-Then open `http://<bastion-host>:8080` and authenticate with your token.
-
-### 3. Build & Run from Source
-
-**Prerequisites**: Go `1.26+`, Node.js `22+` & npm, and optionally Wails v3 CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`).
+**Prerequisites**: Go `1.26+`, Node.js `22+` & npm, and Wails v3 CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`).
 
 ```bash
 # Desktop development mode (Wails v3)
 wails3 dev
-
-# OR Headless HTTP server mode
-cd frontend && npm ci && npm run build && cd ..
-go run ./cmd/server -addr 127.0.0.1:8080
 ```
 
 #### Run Tests & Seed Local 60,000-Table Sandbox
 
 ```bash
-go test -v ./...
+go test -v ./internal/... ./scripts/...
 
 # Spin up local MySQL 8.4 + PostgreSQL 16 + MongoDB 7.0 (replica set) + Redis 7.4
 docker compose -f docker-compose.dev.yml up -d

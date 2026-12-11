@@ -25,11 +25,9 @@ body:
     attributes:
       label: Runtime Mode
       options:
-        - Desktop (macOS)
+        - Desktop (macOS Apple Silicon)
         - Desktop (Windows)
-        - Desktop (Linux)
-        - Headless Server (`cmd/server`)
-        - Docker (`ghcr.io/haloka/tablefold`)
+        - Built from Source
     validations:
       required: true
   - type: input

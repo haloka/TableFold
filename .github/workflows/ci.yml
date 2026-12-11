@@ -25,7 +25,7 @@ jobs:
           name: frontend-dist
           path: frontend/dist
 
-  go-test-and-server:
+  go-test:
     needs: frontend
     runs-on: ubuntu-latest
     steps:
@@ -37,5 +37,7 @@ jobs:
         with:
           name: frontend-dist
           path: frontend/dist
-      - run: go test -v ./...
-      - run: go build -o bin/tablefold-server ./cmd/server
+      - name: Run Go unit tests
+        run: CGO_ENABLED=0 go test -v ./internal/... ./scripts/...
+      - name: Verify desktop app compilation
+        run: CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags production -o /dev/null .

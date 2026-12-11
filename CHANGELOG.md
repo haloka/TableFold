@@ -28,8 +28,8 @@ Initial open-source release of **TableFold** under `GPL-3.0-or-later`.
   - **Redis / Valkey (Phase 10 · KeyFold Pro)**: Pure-Go `go-redis/v9` (`Standalone` / `Sentinel` / `Cluster` + SSH tunnel), KeyFold bounded `SCAN` sampling, Rule Pack v2 `keys:` + `{{hash_tag}}` (`CRC16` cluster slot routing & sandbox), `redisql` parser + `O(N)`/`SUBSCRIBE`/`KEYS *`/`FLUSH*` PROD guardrails + `SET ... KEEPTTL`/`HSET`/`ZADD` write-back, throttled BigKey & Prefix TTL-hygiene scanners with `UNLINK` `ChangePlan`, `CLIENT LIST`/pattern-folded `SLOWLOG`/`LATENCY`, 16,384-slot cluster & replica offset inspector, `CONFIG GET` diff, Redis 6+ `ACL LIST` audit, `REDISCLI_AUTH` backup command generator, and credential redaction.
   - **Cross-Engine Governance**: Intra-group 60k-shard schema drift audit, cross-environment `Schema Diff` with forward/rollback `ChangePlan`, Explorer database/schema/collection details modal (`Native DDL`) and `ChangePlan`-guarded container creation (`CREATE DATABASE` / `CREATE SCHEMA` / `CREATE COLLECTION`), Table Designer, Logical Backup/Restore & Dry-Run Importer, Privilege Editor, and redacted `audit_log` center.
   - **Full-Stack Internationalization (`en` & `zh-CN`)**: OS/browser locale resolution, instant TopBar & QuickOpen language switching, and localized backend/report outputs (`X-TableFold-Locale` / Wails locale binding).
-- **Dual Delivery Modes**:
-  - Native desktop binaries via Wails v3 (`macOS Universal`, `Windows`) and headless Linux/Docker bastion mode (`cmd/server` + `Dockerfile`).
+- **Native Desktop Delivery**:
+  - Prebuilt desktop installers via Wails v3 for **macOS (Apple Silicon `arm64` `.dmg`)** and **Windows (`amd64` NSIS installer `.exe` & portable `.zip`)**.
 
 ### Changed
 
