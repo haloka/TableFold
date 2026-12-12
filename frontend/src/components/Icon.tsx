@@ -214,6 +214,15 @@ const PATHS = {
     </>
   ),
   arrowUpRight: <path d="M4.5 11.5l7-7M5.5 4.5h6v6" />,
+  star: <path d="M8 2l1.8 3.8 4.2.6-3 3 .7 4.2L8 11.6l-3.7 2 .7-4.2-3-3 4.2-.6L8 2z" />,
+  starFilled: <path d="M8 2l1.8 3.8 4.2.6-3 3 .7 4.2L8 11.6l-3.7 2 .7-4.2-3-3 4.2-.6L8 2z" fill="currentColor" />,
+  radio: (
+    <>
+      <circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none" />
+      <path d="M5.2 10.8a4 4 0 010-5.6M10.8 5.2a4 4 0 010 5.6M3.1 12.9a7 7 0 010-9.8M12.9 3.1a7 7 0 010 9.8" />
+    </>
+  ),
+  code: <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3l-2 10" />,
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof PATHS;

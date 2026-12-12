@@ -819,6 +819,31 @@ function __tfMakeColl(dbName, collName) {
     drop: function() {
       return pushCmd("drop", {});
     },
+    renameCollection: function(target, dropTarget) {
+      var targetStr = String(target || "");
+      var toNs = targetStr.indexOf(".") >= 0 ? targetStr : (dbName + "." + targetStr);
+      return pushCmd("renameCollection", {
+        command: __tfToEjson({
+          renameCollection: dbName + "." + collName,
+          to: toNs,
+          dropTarget: Boolean(dropTarget)
+        })
+      });
+    },
+    validate: function(opts) {
+      var cmd = { validate: collName };
+      if (opts && typeof opts === 'object') {
+        for (var k in opts) cmd[k] = opts[k];
+      }
+      return pushCmd("runCommand", { command: __tfToEjson(cmd) });
+    },
+    compact: function(opts) {
+      var cmd = { compact: collName };
+      if (opts && typeof opts === 'object') {
+        for (var k in opts) cmd[k] = opts[k];
+      }
+      return pushCmd("runCommand", { command: __tfToEjson(cmd) });
+    },
     explain: function(verbosity) {
       var expVerb = verbosity ? String(verbosity) : "executionStats";
       return {
@@ -865,6 +890,15 @@ function __tfMakeDB(dbName) {
         for (var k in opts) cmd[k] = opts[k];
       }
       __tfCommands.push({ db: dbName, collection: String(name), op: "createCollection", command: __tfToEjson(cmd) });
+      return {};
+    },
+    createView: function(viewName, source, pipeline, opts) {
+      var stages = Array.isArray(pipeline) ? pipeline.map(__tfToEjson) : [];
+      var cmd = { create: String(viewName), viewOn: String(source), pipeline: stages };
+      if (opts && typeof opts === 'object') {
+        for (var k in opts) cmd[k] = __tfToEjson(opts[k]);
+      }
+      __tfCommands.push({ db: dbName, collection: String(viewName), op: "createView", command: __tfToEjson(cmd) });
       return {};
     },
     dropDatabase: function() {

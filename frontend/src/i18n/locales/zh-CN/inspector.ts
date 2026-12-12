@@ -255,4 +255,5 @@ export const inspector = {
   redisPersistBtn: '生成 PERSIST',
   redisExpireBtn: '生成 EXPIRE',
   redisUnlinkBtn: '生成 UNLINK',
+  mongoCreateIndexBtn: '新建索引',
 } as const satisfies Record<keyof typeof enInspector, string>;

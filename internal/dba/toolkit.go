@@ -677,7 +677,7 @@ func ApplyPlan(
 ) (any, error) {
 	start := time.Now()
 	profile := drv.Profile()
-	if profile.ReadOnly {
+	if profile.ReadOnly && plan.Risk != RiskRead {
 		audit.Record(ctx, st, audit.Entry{
 			ClientAddr: clientAddr,
 			ConnID:     profile.ID,

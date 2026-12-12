@@ -118,4 +118,12 @@ export const monitor = {
   confirmTargetPrefix: '目标连接：',
   confirmTerminateCheck: '彻底断开连接（{cmd}；不勾选则仅取消当前查询）',
   confirmExecuteBtn: '确认执行',
+  autoRefreshLabel: '自动刷新',
+  autoRefreshOff: '关闭',
+  nsFilterChipPrefix: 'ns:',
+  clearNsFilterTitle: '清除集合命名空间过滤',
+  sparkActiveOpsTitle: 'ACTIVE OPS (60s)',
+  sparkDirtyPctTitle: 'WIREDTIGER DIRTY %',
+  sparkDirtyThreshLabel: '20% 驱逐阈值',
+  sparkTicketsTitle: 'EXECUTION TICKETS (7.0+)',
 } as const satisfies Record<keyof typeof enMonitor, string>;

@@ -213,4 +213,8 @@ export const query = {
   deleteSnippetConfirm: 'Delete custom snippet "{title}"?',
   hideBuiltinSnippetConfirm: 'Hide built-in snippet "{title}" from the list? You can restore it anytime from the footer.',
   resetBuiltinSnippetConfirm: 'Reset "{title}" back to its default built-in template?',
+  cmMongoCursor: 'Cursor method',
+  cmMongoQueryOp: 'Query operator',
+  cmMongoUpdateOp: 'Update operator',
+  cmMongoFieldSampled: '{type} · sampled',
 } as const;

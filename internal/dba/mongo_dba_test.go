@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/haloka/TableFold/internal/driver"
+	"github.com/haloka/TableFold/internal/i18n"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -182,3 +183,99 @@ type stubMongoProfileDriver struct {
 
 func (s stubMongoProfileDriver) Dialect() driver.Dialect           { return driver.DialectMongoDB }
 func (s stubMongoProfileDriver) Profile() driver.ConnectionProfile { return s.p }
+
+func TestPlanMongoCreateIndexAndCollectionActions(t *testing.T) {
+	prof := driver.ConnectionProfile{ID: "c-mongo", Name: "prod-rs0", Dialect: driver.DialectMongoDB, Env: driver.EnvProd}
+	drv := stubMongoProfileDriver{p: prof}
+
+	ttl := int64(86400)
+	idxPlan, err := PlanMongoCreateIndexWithLocale(drv, "shop_mongo", "orders", MongoCreateIndexSpec{
+		Keys: []MongoCreateIndexKey{
+			{Field: "status", Direction: 1},
+			{Field: "createdAt", Direction: -1},
+		},
+		Hidden:             true,
+		Unique:             true,
+		ExpireAfterSeconds: &ttl,
+		PartialFilterEJSON: `{"status":"PAID"}`,
+		CollationLocale:    "en",
+		CollationStrength:  2,
+	}, i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("PlanMongoCreateIndexWithLocale failed: %v", err)
+	}
+	if !strings.Contains(idxPlan.CombinedScript, "createIndex") || !strings.Contains(idxPlan.CombinedScript, "hidden: true") {
+		t.Fatalf("unexpected createIndex script: %s", idxPlan.CombinedScript)
+	}
+	if len(idxPlan.Warnings) == 0 {
+		t.Fatalf("expected TTL compound-key warning in idxPlan.Warnings")
+	}
+
+	clearPlan, err := PlanMongoCollectionActionWithLocale(drv, "shop_mongo", "orders", "clear", MongoCollectionActionParams{}, i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("clear action failed: %v", err)
+	}
+	if clearPlan.Risk != RiskDestructive || clearPlan.ConfirmMode != "conn_and_object" || !strings.Contains(clearPlan.CombinedScript, "deleteMany({})") {
+		t.Fatalf("unexpected clear plan: %+v", clearPlan)
+	}
+
+	renamePlan, err := PlanMongoCollectionActionWithLocale(drv, "shop_mongo", "orders", "rename", MongoCollectionActionParams{TargetName: "orders_v2", DropTarget: true}, i18n.LocaleEN)
+	if err != nil || !strings.Contains(renamePlan.CombinedScript, `renameCollection("orders_v2", true)`) {
+		t.Fatalf("unexpected rename plan: %+v err=%v", renamePlan, err)
+	}
+
+	valPlan, err := PlanMongoCollectionActionWithLocale(drv, "shop_mongo", "orders", "validate", MongoCollectionActionParams{FullValidate: true}, i18n.LocaleEN)
+	if err != nil || !strings.Contains(valPlan.CombinedScript, "validate({ full: true })") || valPlan.Risk != RiskRead {
+		t.Fatalf("unexpected validate plan (expected RiskRead): %+v err=%v", valPlan, err)
+	}
+
+	// createView must reject injected/invalid pipeline and sanitize valid pipelines.
+	if _, err := PlanMongoCollectionActionWithLocale(drv, "shop_mongo", "orders", "createView", MongoCollectionActionParams{
+		TargetName:    "v_bad",
+		PipelineEJSON: `[]); db.orders.drop(); //`,
+	}, i18n.LocaleEN); err == nil {
+		t.Fatalf("expected createView to reject injected pipeline string")
+	}
+	viewPlan, err := PlanMongoCollectionActionWithLocale(drv, "shop_mongo", "orders", "createView", MongoCollectionActionParams{
+		TargetName:    "v_paid",
+		PipelineEJSON: `[{"$match":{"status":"PAID"}}]`,
+	}, i18n.LocaleEN)
+	if err != nil || !strings.Contains(viewPlan.CombinedScript, `db.createView("v_paid", "orders",`) {
+		t.Fatalf("unexpected valid createView plan: %+v err=%v", viewPlan, err)
+	}
+}
+
+func TestMongoWatchManager_StopCleansSession(t *testing.T) {
+	mgr := NewMongoWatchManager()
+	sess := &mongoWatchSession{
+		id:     "mwatch-test-1",
+		status: "listening",
+		subs:   make(map[chan MongoWatchBroadcast]struct{}),
+	}
+	mgr.mu.Lock()
+	mgr.sessions[sess.id] = sess
+	mgr.mu.Unlock()
+
+	ch, _, err := mgr.Subscribe(sess.id)
+	if err != nil {
+		t.Fatalf("Subscribe failed: %v", err)
+	}
+
+	mgr.Stop(sess.id)
+
+	mgr.mu.RLock()
+	_, stillPresent := mgr.sessions[sess.id]
+	mgr.mu.RUnlock()
+	if stillPresent {
+		t.Fatalf("expected Stop to remove watch session from mgr.sessions")
+	}
+
+	pollRes, err := mgr.Poll(sess.id, 0)
+	if err != nil || pollRes.Status != "stopped" {
+		t.Fatalf("expected stopped poll status after Stop, got %+v err=%v", pollRes, err)
+	}
+
+	// Drain final status broadcast and ensure subscriber channel is closed.
+	for range ch {
+	}
+}

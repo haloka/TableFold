@@ -14,7 +14,7 @@ import {
   generateSafeDeleteSQL,
   generateSafeUpdateSQL,
   loadCellFullBackend,
-  mongoGenerateSetBackend,
+  mongoGenerateMutationBackend,
   redisGenerateMutationBackend,
 } from '../api/client';
 import { isCellTruncated, isMissingCell, isMySQLFamily, unwrapCell, usesDoubleQuoteIdent } from '../lib/cell';
@@ -44,6 +44,9 @@ interface ResultsPanelProps {
   onOpenHistoryEntry?: (entry: HistoryEntry) => void;
   onInsertSql: (sql: string) => void;
   onRunMongoSnippet?: (mql: string) => void;
+  onMongoInsertDoc?: (collection: string, initialDocEjson?: string) => void;
+  onMongoCloneDoc?: (collection: string, docEjson: string) => void;
+  onMongoReplaceDoc?: (collection: string, docEjson: string) => void;
   hasRedisScanBack?: boolean;
   onBackToRedisScan?: () => void;
   onOpenRedisKey?: (key: string) => void;
@@ -271,6 +274,7 @@ function buildLocalMongoSet(edit: MongoNodeEdit & { collection: string }, guardO
   const newLit = ejsonToShellLiteral(edit.newValueEjson);
   const dotPath = edit.pathSegments.join('.');
   const unsafe = edit.pathSegments.some((seg) => seg.includes('.') || seg.startsWith('$'));
+  const op = edit.op ?? 'set';
 
   let filterStr = `{ _id: ${idLit}`;
   if (guardOld) {
@@ -284,7 +288,27 @@ function buildLocalMongoSet(edit: MongoNodeEdit & { collection: string }, guardO
 
   const oldType = edit.oldMissing ? 'Missing' : ejsonTypeAndValue(edit.oldValueEjson).typeLabel;
   const newType = ejsonTypeAndValue(edit.newValueEjson).typeLabel;
-  const typeChangeNote = !edit.oldMissing && oldType !== newType ? t('results.mongoTypeChange', { old: oldType, new: newType }) : undefined;
+  const typeChangeNote = op !== 'unset' && op !== 'push' && !edit.oldMissing && oldType !== newType ? t('results.mongoTypeChange', { old: oldType, new: newType }) : undefined;
+
+  if (op === 'unset') {
+    if (unsafe && edit.pathSegments.length === 1) {
+      return {
+        statement: `db.${edit.collection}.updateOne(\n  ${filterStr},\n  [{ $replaceWith: { $unsetField: { field: ${JSON.stringify(edit.pathSegments[0])}, input: "$$ROOT" } } }]\n)`,
+        usedSetField: true,
+      };
+    }
+    return {
+      statement: `db.${edit.collection}.updateOne(\n  ${filterStr},\n  { $unset: { ${JSON.stringify(dotPath)}: "" } }\n)`,
+      usedSetField: false,
+    };
+  }
+
+  if (op === 'push') {
+    return {
+      statement: `db.${edit.collection}.updateOne(\n  ${filterStr},\n  { $push: { ${JSON.stringify(dotPath)}: ${newLit} } }\n)`,
+      usedSetField: false,
+    };
+  }
 
   if (unsafe) {
     let expr = `"$$ROOT"`;
@@ -389,7 +413,8 @@ export function ResultsPanel(props: ResultsPanelProps) {
       return;
     }
     let live = true;
-    mongoGenerateSetBackend({
+    mongoGenerateMutationBackend({
+      op: mongoEdit.op ?? 'set',
       collection: mongoEdit.collection,
       docIdEjson: mongoEdit.docIdEjson,
       pathSegments: mongoEdit.pathSegments,
@@ -408,6 +433,56 @@ export function ResultsPanel(props: ResultsPanelProps) {
       live = false;
     };
   }, [mongoEdit, mongoGuardOld, demoMode, t]);
+
+  const [mongoDeleteStmt, setMongoDeleteStmt] = useState<string>('');
+  useEffect(() => {
+    if (!isMongo || !rs || pendingDeletes.length === 0) {
+      setMongoDeleteStmt('');
+      return;
+    }
+    const coll = rs.sourceTable || 'collection';
+    const docIdsEjson = pendingDeletes
+      .map((idx) => {
+        const raw = rs.docsEjson?.[idx];
+        if (raw) {
+          try {
+            const p = JSON.parse(raw) as { _id?: unknown };
+            if (p._id !== undefined) return JSON.stringify(p._id);
+          } catch {
+            // fallback to row._id
+          }
+        }
+        const idVal = unwrapCell(rs.rows[idx]?._id);
+        return idVal !== null && idVal !== undefined ? JSON.stringify(idVal) : '';
+      })
+      .filter(Boolean);
+    if (docIdsEjson.length === 0) {
+      setMongoDeleteStmt('');
+      return;
+    }
+    const localStmt =
+      docIdsEjson.length === 1
+        ? `db.${coll}.deleteOne({ _id: ${ejsonToShellLiteral(docIdsEjson[0])} });`
+        : `db.${coll}.deleteMany({ _id: { $in: [${docIdsEjson.map((id) => ejsonToShellLiteral(id)).join(', ')}] } });`;
+    setMongoDeleteStmt(localStmt);
+    if (demoMode) return;
+    let live = true;
+    mongoGenerateMutationBackend({
+      op: 'deleteMany',
+      collection: coll,
+      docIdsEjson,
+      guardOld: false,
+    })
+      .then((res) => {
+        if (live && res.statement) setMongoDeleteStmt(res.statement);
+      })
+      .catch(() => {
+        // keep localStmt fallback
+      });
+    return () => {
+      live = false;
+    };
+  }, [isMongo, rs, pendingDeletes, demoMode]);
 
   const rawNumericCols = useMemo(() => {
     const m: Record<string, boolean> = {};
@@ -669,7 +744,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
     }
     const valid = targetIndices.filter((idx) => hasReliableRowKey(rs, idx));
     if (valid.length === 0) {
-      notifyMsg(t('results.deleteNoKeyError'));
+      notifyMsg(isMongo ? t('results.mongoNoIdGuardWarn') : t('results.deleteNoKeyError'));
       return;
     }
     props.onStageDeleteRows(rs.id, valid, mode);
@@ -850,6 +925,51 @@ export function ResultsPanel(props: ResultsPanelProps) {
       }
     } else if (hasDocs && rs.docsEjson) {
       const coll = rs.sourceTable || 'collection';
+      const collAcc = /^[A-Za-z_]\w*$/.test(coll) ? `db.${coll}` : `db.getCollection(${JSON.stringify(coll)})`;
+      if (rs.sourceTable && rs.sourceTable !== '$cmd' && !conn.readOnly) {
+        items.push({ separator: true });
+        if (props.onMongoInsertDoc) {
+          items.push({
+            label: t('results.mongoInsertDocBtn'),
+            icon: 'plus',
+            onSelect: () => props.onMongoInsertDoc!(rs.sourceTable!),
+          });
+        }
+        if (targetIndices.length === 1 && rs.docsEjson[targetIndices[0]]) {
+          const singleEjson = rs.docsEjson[targetIndices[0]];
+          if (props.onMongoCloneDoc) {
+            items.push({
+              label: t('results.mongoCloneDocBtn'),
+              icon: 'copy',
+              onSelect: () => props.onMongoCloneDoc!(rs.sourceTable!, singleEjson),
+            });
+          }
+          if (props.onMongoReplaceDoc) {
+            items.push({
+              label: t('results.mongoReplaceDocBtn'),
+              icon: 'pencil',
+              onSelect: () => props.onMongoReplaceDoc!(rs.sourceTable!, singleEjson),
+            });
+          }
+        }
+        if (allTargetsDeleted) {
+          items.push({
+            label: t('results.mongoUnstageDeleteBtn'),
+            icon: 'refresh',
+            onSelect: () => tryStageDeleteRows(targetIndices, 'unmark'),
+          });
+        } else {
+          const hasAnyKey = targetIndices.some((idx) => hasReliableRowKey(rs, idx));
+          items.push({
+            label: t('results.mongoStageDeleteBtn', { count: targetIndices.length }),
+            icon: 'trash',
+            danger: true,
+            disabled: !hasAnyKey,
+            hint: !hasAnyKey ? t('results.mongoNoIdGuardWarn') : 'Del',
+            onSelect: () => tryStageDeleteRows(targetIndices, 'mark'),
+          });
+        }
+      }
       const stmts = targetIndices
         .map((idx) => {
           const rawDoc = rs.docsEjson?.[idx];
@@ -857,7 +977,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
           try {
             const parsed = JSON.parse(rawDoc) as { _id?: unknown };
             if (parsed._id === undefined) return '';
-            return `db.${coll}.deleteOne({ _id: ${ejsonToShellLiteral(JSON.stringify(parsed._id))} });`;
+            return `${collAcc}.deleteOne({ _id: ${ejsonToShellLiteral(JSON.stringify(parsed._id))} });`;
           } catch {
             return '';
           }
@@ -866,8 +986,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
       if (stmts.length > 0) {
         items.push({
           label: t('results.ctxMongoDeleteOneNewTab'),
-          icon: 'trash',
-          danger: true,
+          icon: 'file',
           onSelect: () => props.onOpenSql(stmts.join('\n') + '\n', `deleteOne · ${coll}`),
         });
       }
@@ -1069,10 +1188,48 @@ export function ResultsPanel(props: ResultsPanelProps) {
                 ))}
               </div>
             )}
+            {isMongo && rs.sourceTable && rs.sourceTable !== '$cmd' && !conn.readOnly && (
+              <div style={{ display: 'inline-flex', gap: 4, marginRight: 4 }} role="group">
+                {props.onMongoInsertDoc && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => props.onMongoInsertDoc!(rs.sourceTable!)}
+                  >
+                    <Icon name="plus" size={11} />
+                    {t('results.mongoInsertDocBtn')}
+                  </button>
+                )}
+                {selectedRowIndices.length === 1 && rs.docsEjson?.[selectedRowIndices[0]] && (
+                  <>
+                    {props.onMongoCloneDoc && (
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => props.onMongoCloneDoc!(rs.sourceTable!, rs.docsEjson![selectedRowIndices[0]])}
+                      >
+                        <Icon name="copy" size={11} />
+                        {t('results.mongoCloneDocBtn')}
+                      </button>
+                    )}
+                    {props.onMongoReplaceDoc && (
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => props.onMongoReplaceDoc!(rs.sourceTable!, rs.docsEjson![selectedRowIndices[0]])}
+                      >
+                        <Icon name="pencil" size={11} />
+                        {t('results.mongoReplaceDocBtn')}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
             {selectedRowIndices.length > 0 && !(isRedisStringType && effectiveRedisStringMode !== 'grid') && (
               <div className="selection-bar" role="group" aria-label={t('results.selectionBarAria')}>
                 <span className="sel-count">{t('results.selectedRowsCount', { count: selectedRowIndices.length })}</span>
-                {!isMongo && !isRedis && rs.editable && (() => {
+                {((!isMongo && !isRedis && rs.editable) || (isMongo && rs.sourceTable && rs.sourceTable !== '$cmd')) && (() => {
                   const allSelectedDeleted = selectedRowIndices.every((idx) => pendingDeleteSet.has(idx));
                   const hasAnyKey = selectedRowIndices.some((idx) => hasReliableRowKey(rs, idx));
                   const disabled = !allSelectedDeleted && (conn.readOnly || !hasAnyKey);
@@ -1081,7 +1238,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
                     : conn.readOnly
                       ? t('results.readOnlyApplyHint')
                       : !hasAnyKey
-                        ? t('results.ctxDeleteNoKeyHint')
+                        ? (isMongo ? t('results.mongoNoIdGuardWarn') : t('results.ctxDeleteNoKeyHint'))
                         : t('results.stageDeleteBtnTitle');
                   return (
                     <button
@@ -1092,7 +1249,13 @@ export function ResultsPanel(props: ResultsPanelProps) {
                       onClick={() => tryStageDeleteRows(selectedRowIndices, allSelectedDeleted ? 'unmark' : 'mark')}
                     >
                       <Icon name={allSelectedDeleted ? 'refresh' : 'trash'} size={11} />
-                      {allSelectedDeleted ? t('results.unstageDeleteBtn') : t('results.stageDeleteBtn')}
+                      {allSelectedDeleted
+                        ? isMongo
+                          ? t('results.mongoUnstageDeleteBtn')
+                          : t('results.unstageDeleteBtn')
+                        : isMongo
+                          ? t('results.mongoStageDeleteBtn', { count: selectedRowIndices.length })
+                          : t('results.stageDeleteBtn')}
                     </button>
                   );
                 })()}
@@ -1641,7 +1804,9 @@ export function ResultsPanel(props: ResultsPanelProps) {
           <div className="pending-bar" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="title">
               <Icon name="pencil" size={14} />
-              {t('results.mongoSetTitle', { path: mongoEdit.pathSegments.join('.') })}
+              {mongoEdit.op && mongoEdit.op !== 'set'
+                ? t('results.mongoMutationBarTitle', { op: `$${mongoEdit.op}`, path: mongoEdit.pathSegments.join('.') || '_id' })
+                : t('results.mongoSetTitle', { path: mongoEdit.pathSegments.join('.') })}
             </span>
             {mongoSetRes.typeChangeNote && <span className="tag warn">{mongoSetRes.typeChangeNote}</span>}
             {mongoSetRes.usedSetField && <span className="tag">MongoDB 5.0+ $setField</span>}
@@ -1689,7 +1854,55 @@ export function ResultsPanel(props: ResultsPanelProps) {
         </>
       )}
 
-      {view.kind === 'result' && rs && (activeEdits.length > 0 || pendingDeletes.length > 0) && (
+      {view.kind === 'result' && rs && isMongo && pendingDeletes.length > 0 && mongoDeleteStmt && (
+        <>
+          <div className="pending-bar has-deletes" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <span className="title">
+              <Icon name="trash" size={14} />
+              {t('results.mongoDeletePendingTitle', { count: pendingDeletes.length })}
+            </span>
+            <span className="pending-pill danger">{t('results.pendingDeletePill', { count: pendingDeletes.length })}</span>
+            <span className="actions">
+              <button className="btn sm" onClick={() => props.onCopy(mongoDeleteStmt, t('results.copiedMqlToast'))}>
+                {t('results.copyMqlBtn')}
+              </button>
+              <button className="btn sm" onClick={() => props.onInsertSql(mongoDeleteStmt + '\n')}>
+                {t('results.insertEditorBtn')}
+              </button>
+              <button className="btn sm" onClick={() => props.onOpenSql(mongoDeleteStmt + '\n', `deleteMany · ${rs.sourceTable || 'collection'}`)}>
+                {t('results.openInNewTabBtn')}
+              </button>
+              <button className="btn sm ghost" onClick={() => props.onDiscard(rs.id)}>
+                {t('results.discardBtn')}
+              </button>
+              {conn.readOnly ? (
+                <span className="ro-note">
+                  <Icon name="lock" size={13} />
+                  {t('results.readOnlyChip')}
+                </span>
+              ) : (
+                props.onRunMongoSnippet && (
+                  <button
+                    className="btn sm danger"
+                    onClick={() => {
+                      const stmt = mongoDeleteStmt;
+                      props.onDiscard(rs.id);
+                      props.onRunMongoSnippet!(stmt);
+                    }}
+                  >
+                    {t('results.runNowBtn')}
+                  </button>
+                )
+              )}
+            </span>
+          </div>
+          <pre className="pending-sql" aria-label={t('results.mongoSetPreAria')}>
+            {mongoDeleteStmt}
+          </pre>
+        </>
+      )}
+
+      {view.kind === 'result' && rs && (activeEdits.length > 0 || (!isMongo && pendingDeletes.length > 0)) && (
         <>
           <div className={`pending-bar ${deleteCount > 0 ? 'has-deletes' : ''}`}>
             <span className="title">

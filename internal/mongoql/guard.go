@@ -57,6 +57,7 @@ var readOnlyRunCommandWhitelist = map[string]bool{
 	"ping":             true,
 	"buildInfo":        true,
 	"balancerStatus":   true,
+	"validate":         true,
 }
 
 // PipelineHasWriteStage reports whether an aggregation pipeline ends with or contains $out / $merge.
@@ -83,7 +84,7 @@ func ClassifyRisk(cmd DocCommand) RiskTier {
 		return RiskRead
 	case "hideIndex", "unhideIndex":
 		return RiskLow
-	case "insertOne", "insertMany", "createIndex", "createIndexes", "createCollection":
+	case "insertOne", "insertMany", "createIndex", "createIndexes", "createCollection", "createView", "renameCollection":
 		return RiskHigh
 	case "updateOne", "replaceOne", "deleteOne":
 		return RiskHigh
@@ -137,6 +138,16 @@ func ValidateCommand(cmd DocCommand, profile driver.ConnectionProfile) error {
 
 // ValidateCommandWithLocale enforces read-only command whitelisting and PROD empty-filter write protection.
 func ValidateCommandWithLocale(cmd DocCommand, profile driver.ConnectionProfile, loc i18n.Locale) error {
+	return validateCommandInternal(cmd, profile, loc, false)
+}
+
+// ValidatePlanCommandWithLocale validates a pre-approved ChangePlan statement, preserving ReadOnly protection
+// while allowing explicitly confirmed empty-filter clears (e.g. deleteMany({})).
+func ValidatePlanCommandWithLocale(cmd DocCommand, profile driver.ConnectionProfile, loc i18n.Locale) error {
+	return validateCommandInternal(cmd, profile, loc, true)
+}
+
+func validateCommandInternal(cmd DocCommand, profile driver.ConnectionProfile, loc i18n.Locale, allowConfirmedEmptyFilter bool) error {
 	risk := ClassifyRisk(cmd)
 
 	if profile.ReadOnly && risk != RiskRead {
@@ -154,7 +165,7 @@ func ValidateCommandWithLocale(cmd DocCommand, profile driver.ConnectionProfile,
 		}
 	}
 
-	if (cmd.Op == "updateMany" || cmd.Op == "deleteMany") && len(cmd.Filter) == 0 {
+	if !allowConfirmedEmptyFilter && (cmd.Op == "updateMany" || cmd.Op == "deleteMany") && len(cmd.Filter) == 0 {
 		if profile.Env == driver.EnvProd {
 			return guardError{
 				sentinel: ErrProdEmptyFilter,

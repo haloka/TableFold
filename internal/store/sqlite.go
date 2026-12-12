@@ -1441,3 +1441,53 @@ func (s *Store) ListAuditLogs(ctx context.Context, f AuditFilter) ([]AuditRecord
 	}
 	return out, rows.Err()
 }
+
+// ---------- Pinned MongoDB Collections ----------
+
+// ListPinnedCollections returns pinned collection names for (connID, dbName) in pin order.
+func (s *Store) ListPinnedCollections(ctx context.Context, connID, dbName string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT collection_name
+		FROM pinned_collections
+		WHERE connection_id = ? AND db_name = ?
+		ORDER BY pinned_at ASC, collection_name ASC
+	`, connID, dbName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]string, 0)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+// TogglePinCollection toggles pin state for a collection and returns true if now pinned.
+func (s *Store) TogglePinCollection(ctx context.Context, connID, dbName, collName string) (bool, error) {
+	var exists int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT 1 FROM pinned_collections
+		WHERE connection_id = ? AND db_name = ? AND collection_name = ?
+	`, connID, dbName, collName).Scan(&exists)
+	if err == nil {
+		_, derr := s.db.ExecContext(ctx, `
+			DELETE FROM pinned_collections
+			WHERE connection_id = ? AND db_name = ? AND collection_name = ?
+		`, connID, dbName, collName)
+		return false, derr
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	_, ierr := s.db.ExecContext(ctx, `
+		INSERT INTO pinned_collections (connection_id, db_name, collection_name)
+		VALUES (?, ?, ?)
+		ON CONFLICT(connection_id, db_name, collection_name) DO NOTHING
+	`, connID, dbName, collName)
+	return true, ierr
+}

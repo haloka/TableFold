@@ -149,6 +149,11 @@ export interface TableGroup {
   columns?: GroupColumnSummary[];
   noPK?: boolean;
   estimatedRows?: number;
+  badges?: string[];
+  collectionType?: string;
+  hasValidator?: boolean;
+  validationLevel?: string;
+  indexCount?: number;
 }
 
 export interface ColumnMeta {
@@ -1433,10 +1438,22 @@ export interface LockWaitInfo {
   lockType: string;
 }
 
+export interface MongoLiveMetrics {
+  activeOps: number;
+  dirtyPct: number;
+  cacheUsedPct: number;
+  readTicketsAvail: number;
+  readTicketsTotal: number;
+  writeTicketsAvail: number;
+  writeTicketsTotal: number;
+  ticketSource?: string;
+}
+
 export interface MonitorSnapshot {
   sessions: SessionInfo[];
   locks: LockWaitInfo[];
   warnings?: string[];
+  mongoMetrics?: MongoLiveMetrics;
 }
 
 export interface ExportRequest {
@@ -2921,6 +2938,209 @@ export async function killMongoOpBackend(connId: string, opId: string): Promise<
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ connId, opId }),
   });
+}
+
+// ---------- MongoDB Workbench v2 (Phase 10A/10B) ----------
+
+export interface MongoGenerateMutationRequest {
+  op: 'set' | 'addField' | 'unset' | 'push' | 'insertOne' | 'replaceOne' | 'deleteMany';
+  collection: string;
+  docIdEjson?: string;
+  docIdsEjson?: string[];
+  path?: string;
+  pathSegments?: string[];
+  oldValueEjson?: string;
+  oldMissing?: boolean;
+  newValueEjson?: string;
+  documentEjson?: string;
+  guardOld: boolean;
+}
+
+export async function mongoGenerateMutationBackend(req: MongoGenerateMutationRequest): Promise<MongoGenerateSetResult> {
+  return rpc<MongoGenerateSetResult>('MongoGenerateMutation', [req], '/api/mongo/generate-mutation', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+}
+
+export interface MongoCodegenOptions {
+  includeImports: boolean;
+  style: 'builder' | 'raw';
+}
+
+export interface MongoCodegenResult {
+  language: string;
+  code: string;
+  fallbackRaw: boolean;
+  warnings?: string[];
+  typeMappings?: string[];
+}
+
+export async function mongoGenerateCodeBackend(
+  db: string,
+  script: string,
+  lang: 'java-spring' | 'java-driver' | 'go' | 'nodejs' | 'python',
+  opts: MongoCodegenOptions
+): Promise<MongoCodegenResult> {
+  return rpc<MongoCodegenResult>('MongoGenerateCode', [db, script, lang, opts], '/api/mongo/codegen', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ db, script, lang, opts }),
+  });
+}
+
+export interface MongoCreateIndexKey {
+  field: string;
+  direction: 1 | -1 | 'text' | 'hashed' | '2dsphere';
+}
+
+export interface MongoCreateIndexSpec {
+  keys: MongoCreateIndexKey[];
+  name?: string;
+  unique?: boolean;
+  sparse?: boolean;
+  hidden?: boolean;
+  expireAfterSeconds?: number;
+  partialFilterEjson?: string;
+  collationLocale?: string;
+  collationStrength?: number;
+}
+
+export async function planMongoCreateIndexBackend(
+  connId: string,
+  db: string,
+  collection: string,
+  spec: MongoCreateIndexSpec
+): Promise<ChangePlan> {
+  return rpc<ChangePlan>('PlanMongoCreateIndex', [connId, db, collection, spec], '/api/mongo/index/create-plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ connId, db, collection, spec }),
+  });
+}
+
+export interface MongoCollectionActionParams {
+  targetName?: string;
+  dropTarget?: boolean;
+  pipelineEjson?: string;
+  fullValidate?: boolean;
+}
+
+export async function planMongoCollectionActionBackend(
+  connId: string,
+  db: string,
+  collection: string,
+  action: 'rename' | 'duplicate' | 'createView' | 'validate' | 'compact' | 'clear' | 'drop',
+  params: MongoCollectionActionParams = {}
+): Promise<ChangePlan> {
+  return rpc<ChangePlan>('PlanMongoCollectionAction', [connId, db, collection, action, params], '/api/mongo/collection/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ connId, db, collection, action, params }),
+  });
+}
+
+export interface MongoWatchRequest {
+  connId: string;
+  db: string;
+  collection: string;
+  opTypes?: string[];
+  matchFilterEjson?: string;
+  fullDocument?: 'updateLookup' | 'default';
+}
+
+export interface MongoWatchEvent {
+  seq: number;
+  timestampMs: number;
+  opType: 'insert' | 'update' | 'replace' | 'delete' | 'invalidate' | string;
+  docIdEjson?: string;
+  docIdDisplay?: string;
+  summary: string;
+  updatedFields?: string[];
+  removedFields?: string[];
+  updatedEjson?: string;
+  fullDocumentEjson?: string;
+  rawEventEjson: string;
+  clusterTime?: string;
+  resumeToken?: string;
+}
+
+export interface MongoWatchPollResult {
+  watchId: string;
+  status: 'listening' | 'stopped' | 'paused_timeout' | 'error' | string;
+  error?: string;
+  events: MongoWatchEvent[];
+  nextSeq: number;
+}
+
+export async function startMongoWatchBackend(req: MongoWatchRequest): Promise<string> {
+  if (isWailsRuntime()) {
+    return await Call.ByName(`${SERVICE}.StartMongoWatch`, req);
+  }
+  const res = await rpc<{ watchId: string }>('StartMongoWatch', [req], '/api/mongo/watch/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  return res.watchId;
+}
+
+export async function stopMongoWatchBackend(watchId: string): Promise<void> {
+  if (isWailsRuntime()) {
+    await Call.ByName(`${SERVICE}.StopMongoWatch`, watchId);
+    return;
+  }
+  await rpc<{ ok: boolean }>('StopMongoWatch', [watchId], '/api/mongo/watch/stop', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ watchId }),
+  });
+}
+
+export async function pollMongoWatchBackend(watchId: string, afterSeq: number): Promise<MongoWatchPollResult> {
+  return rpc<MongoWatchPollResult>('PollMongoWatch', [watchId, afterSeq], '/api/mongo/watch/poll', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ watchId, afterSeq }),
+  });
+}
+
+export interface DocValidatorCheckResult {
+  valid: boolean;
+  hasValidator: boolean;
+  validationLevel?: string;
+  message: string;
+}
+
+export async function mongoCheckDocValidatorBackend(
+  connId: string,
+  db: string,
+  collection: string,
+  docEjson: string
+): Promise<DocValidatorCheckResult> {
+  return rpc<DocValidatorCheckResult>('MongoCheckDocValidator', [connId, db, collection, docEjson], '/api/mongo/doc/validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ connId, db, collection, docEjson }),
+  });
+}
+
+export async function listPinnedCollectionsBackend(connId: string, db: string): Promise<string[]> {
+  const qs = new URLSearchParams({ connId, db });
+  return rpc<string[]>('ListPinnedCollections', [connId, db], `/api/mongo/pins?${qs.toString()}`);
+}
+
+export async function togglePinCollectionBackend(connId: string, db: string, collection: string): Promise<boolean> {
+  if (isWailsRuntime()) {
+    return Boolean(await Call.ByName(`${SERVICE}.TogglePinCollection`, connId, db, collection));
+  }
+  const res = await rpc<{ pinned: boolean }>('TogglePinCollection', [connId, db, collection], '/api/mongo/pins', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ connId, db, collection }),
+  });
+  return Boolean(res.pinned);
 }
 
 // ---------- Phase 9: Table Designer, Transfer / Backup-Restore, Privilege Editor & Audit ----------

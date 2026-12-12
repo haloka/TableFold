@@ -1692,6 +1692,196 @@ func buildServerHandler(svc *app.TableFoldService, authToken string) http.Handle
 		}
 		writeJSON(w, http.StatusOK, plan)
 	})
+	mux.HandleFunc("POST /api/mongo/doc/validate", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ConnID     string `json:"connId"`
+			DB         string `json:"db"`
+			Collection string `json:"collection"`
+			DocEJSON   string `json:"docEjson"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		res, err := svc.MongoCheckDocValidatorCtx(r.Context(), body.ConnID, body.DB, body.Collection, body.DocEJSON)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	mux.HandleFunc("POST /api/mongo/collection/plan", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ConnID     string                          `json:"connId"`
+			DB         string                          `json:"db"`
+			Collection string                          `json:"collection"`
+			Action     string                          `json:"action"`
+			Params     dba.MongoCollectionActionParams `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		plan, err := svc.PlanMongoCollectionActionCtx(r.Context(), body.ConnID, body.DB, body.Collection, body.Action, body.Params)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, plan)
+	})
+	mux.HandleFunc("POST /api/mongo/index/create-plan", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ConnID     string                   `json:"connId"`
+			DB         string                   `json:"db"`
+			Collection string                   `json:"collection"`
+			Spec       dba.MongoCreateIndexSpec `json:"spec"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		plan, err := svc.PlanMongoCreateIndexCtx(r.Context(), body.ConnID, body.DB, body.Collection, body.Spec)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, plan)
+	})
+	mux.HandleFunc("POST /api/mongo/generate-mutation", func(w http.ResponseWriter, r *http.Request) {
+		var req mongoql.GenerateMongoMutationRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		res, err := svc.MongoGenerateMutationCtx(r.Context(), req)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	mux.HandleFunc("POST /api/mongo/codegen", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			DB     string                 `json:"db"`
+			Script string                 `json:"script"`
+			Lang   string                 `json:"lang"`
+			Opts   mongoql.CodegenOptions `json:"opts"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		res, err := svc.MongoGenerateCodeCtx(r.Context(), body.DB, body.Script, body.Lang, body.Opts)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	mux.HandleFunc("POST /api/mongo/watch/start", func(w http.ResponseWriter, r *http.Request) {
+		var req dba.MongoWatchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		id, err := svc.StartMongoWatchCtx(r.Context(), req)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"watchId": id})
+	})
+	mux.HandleFunc("POST /api/mongo/watch/stop", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			WatchID string `json:"watchId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		svc.StopMongoWatch(body.WatchID)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /api/mongo/watch/poll", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			WatchID  string `json:"watchId"`
+			AfterSeq int64  `json:"afterSeq"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		res, err := svc.PollMongoWatch(body.WatchID, body.AfterSeq)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	mux.HandleFunc("GET /api/mongo/watch/stream", func(w http.ResponseWriter, r *http.Request) {
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			writeError(w, http.StatusInternalServerError, "streaming unsupported")
+			return
+		}
+		watchID := strings.TrimSpace(r.URL.Query().Get("id"))
+		ch, unsub, err := svc.SubscribeMongoWatch(watchID)
+		if err != nil {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		defer unsub()
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprint(w, ": connected\n\n")
+		flusher.Flush()
+
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case msg, open := <-ch:
+				if !open {
+					return
+				}
+				raw, merr := json.Marshal(msg)
+				if merr != nil {
+					continue
+				}
+				_, _ = fmt.Fprintf(w, "data: %s\n\n", raw)
+				flusher.Flush()
+			}
+		}
+	})
+	mux.HandleFunc("GET /api/mongo/pins", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		list, err := svc.ListPinnedCollectionsCtx(r.Context(), q.Get("connId"), q.Get("db"))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	})
+	mux.HandleFunc("POST /api/mongo/pins", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ConnID     string `json:"connId"`
+			DB         string `json:"db"`
+			Collection string `json:"collection"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		pinned, err := svc.TogglePinCollectionCtx(r.Context(), body.ConnID, body.DB, body.Collection)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"pinned": pinned})
+	})
 
 	// Phase 9: Visual Table Designer, Privilege Editor, Dry-Run Import, Logical Backup/Restore
 	mux.HandleFunc("GET /api/dba/table-design", func(w http.ResponseWriter, r *http.Request) {

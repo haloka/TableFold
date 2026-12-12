@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getT, useI18n } from '../i18n';
 import { Icon } from './Icon';
 import { ChangePlanBar } from './ChangePlanBar';
+import { MongoCreateIndexModal } from './MongoModals';
 import {
   type AffinityColumnReport,
   type AffinityScanResult,
@@ -566,6 +567,7 @@ export function InspectorView({
   const [rebuildWithoutRowID, setRebuildWithoutRowID] = useState(false);
   const [planningRebuild, setPlanningRebuild] = useState(false);
   const [activePlan, setActivePlan] = useState<ChangePlan | null>(null);
+  const [createIdxOpen, setCreateIdxOpen] = useState(false);
 
   // MongoDB Schema Profiler & Validator state (D04)
   const [sampleSize, setSampleSize] = useState<number>(1000);
@@ -1636,6 +1638,18 @@ export function InspectorView({
 
         {detail && subTab === 'indexes' && (
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {conn.dialect === 'mongodb' && !conn.readOnly && activeObjName && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn sm primary"
+                  onClick={() => setCreateIdxOpen(true)}
+                >
+                  <Icon name="plus" size={12} />
+                  {t('inspector.mongoCreateIndexBtn')}
+                </button>
+              </div>
+            )}
             {detail.indexCaveats && detail.indexCaveats.length > 0 && (
               <div className="notice warn" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
                 {detail.indexCaveats.map((cav, idx) => (
@@ -2392,6 +2406,23 @@ export function InspectorView({
             }
           }}
           onClear={() => setActivePlan(null)}
+        />
+      )}
+      {createIdxOpen && conn.dialect === 'mongodb' && activeObjName && (
+        <MongoCreateIndexModal
+          conn={conn}
+          db={db}
+          collection={activeObjName}
+          fieldSuggestions={(detail?.columns ?? []).map((c) => c.name)}
+          demoMode={demoMode}
+          onOpenInEditor={(mql, title) => onOpenSql(mql, title)}
+          onJobTrack={onJobTrack}
+          onApplied={() => {
+            setCreateIdxOpen(false);
+            void loadObject(activeObjName, { forceRefresh: true });
+            onRefreshCatalog?.();
+          }}
+          onClose={() => setCreateIdxOpen(false)}
         />
       )}
     </div>

@@ -28,6 +28,7 @@ const (
 	FeatInspectorPartitions    FeatureKey = "inspector.partitions"
 	FeatInspectorSchemaProfile FeatureKey = "inspector.schema_profile"
 	FeatMongoPipeline          FeatureKey = "mongo.pipeline"
+	FeatMongoChangeStream      FeatureKey = "mongo.change_stream"
 	FeatStorageOverview        FeatureKey = "storage.overview"
 	FeatStorageDbstat          FeatureKey = "storage.dbstat"
 	FeatStorageBloat           FeatureKey = "storage.bloat"

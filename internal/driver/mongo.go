@@ -244,6 +244,9 @@ func (d *MongoDriver) ServerInfo(ctx context.Context) (ServerInfo, error) {
 		if len(hello.Hosts) > 0 {
 			info.Extra["members"] = strconv.Itoa(len(hello.Hosts))
 		}
+		if hello.MaxWireVersion > 0 {
+			info.Extra["maxWireVersion"] = strconv.Itoa(hello.MaxWireVersion)
+		}
 	}
 	info.Extra["readPreference"] = d.cfg.ReadPreference
 	return info, nil
@@ -264,6 +267,7 @@ func (d *MongoDriver) Capabilities(ctx context.Context) (CapabilityManifest, err
 		FeatInspectorPartitions:    noneCap(i18n.T(ctx, "driver.cap_mongo_partitions_reason"), i18n.T(ctx, "driver.cap_mongo_partitions_fix")),
 		FeatInspectorSchemaProfile: fullCap(),
 		FeatMongoPipeline:          fullCap(),
+		FeatMongoChangeStream:      fullCap(),
 		FeatStorageOverview:        fullCap(),
 		FeatStorageDbstat:          noneCap(i18n.T(ctx, "driver.cap_dbstat_sqlite_only"), ""),
 		FeatStorageBloat:           fullCap(),
@@ -282,9 +286,15 @@ func (d *MongoDriver) Capabilities(ctx context.Context) (CapabilityManifest, err
 		feats[FeatStorageChunks] = fullCap()
 	} else if srv.Topology == "standalone" {
 		feats[FeatInternalsRepl] = noneCap(i18n.T(ctx, "driver.cap_mongo_standalone_repl"), "")
+		feats[FeatMongoChangeStream] = noneCap(i18n.T(ctx, "driver.cap_mongo_changestream_standalone"), i18n.T(ctx, "driver.cap_mongo_changestream_fix"))
 		feats[FeatStorageChunks] = partialCap(i18n.T(ctx, "driver.cap_mongo_non_mongos_reason"), i18n.T(ctx, "driver.cap_mongo_non_mongos_fix"))
 	} else {
 		feats[FeatStorageChunks] = fullCap()
+	}
+	if wireVerStr := srv.Extra["maxWireVersion"]; wireVerStr != "" {
+		if wv, convErr := strconv.Atoi(wireVerStr); convErr == nil && wv > 0 && wv < 7 {
+			feats[FeatMongoChangeStream] = noneCap(i18n.T(ctx, "driver.cap_mongo_changestream_version"), "")
+		}
 	}
 
 	// Probe $currentOp permission gently.
@@ -344,12 +354,14 @@ func (d *MongoDriver) ListDatabases(ctx context.Context) ([]string, error) {
 }
 
 type mongoCollectionSpec struct {
-	Name       string   `bson:"name"`
-	Type       string   `bson:"type"`
-	Options    bson.Raw `bson:"options"`
-	Info       bson.Raw `bson:"info"`
-	TimeSeries bool
-	Capped     bool
+	Name            string   `bson:"name"`
+	Type            string   `bson:"type"`
+	Options         bson.Raw `bson:"options"`
+	Info            bson.Raw `bson:"info"`
+	TimeSeries      bool
+	Capped          bool
+	HasValidator    bool
+	ValidationLevel string
 }
 
 func (d *MongoDriver) listCollectionSpecs(ctx context.Context, dbName string) ([]mongoCollectionSpec, error) {
@@ -377,6 +389,14 @@ func (d *MongoDriver) listCollectionSpecs(ctx context.Context, dbName string) ([
 			}
 			if capRV, err := sp.Options.LookupErr("capped"); err == nil && capRV.Type == bson.TypeBoolean && capRV.Boolean() {
 				sp.Capped = true
+			}
+			if _, err := sp.Options.LookupErr("validator"); err == nil {
+				sp.HasValidator = true
+			}
+			if vlRV, err := sp.Options.LookupErr("validationLevel"); err == nil && vlRV.Type == bson.TypeString {
+				sp.ValidationLevel = vlRV.StringValue()
+			} else if sp.HasValidator {
+				sp.ValidationLevel = "strict"
 			}
 		}
 		out = append(out, sp)
@@ -479,7 +499,7 @@ func (d *MongoDriver) ListChildren(ctx context.Context, parent CatalogPath) ([]C
 			DisplayName: b,
 			Badges:      []string{"GridFS"},
 			Actions:     []string{"query", "inspect"},
-			Meta:        map[string]string{"files": b + ".files", "chunks": b + ".chunks"},
+			Meta:        map[string]string{"collectionType": "gridfs", "files": b + ".files", "chunks": b + ".chunks"},
 		})
 	}
 
@@ -492,20 +512,34 @@ func (d *MongoDriver) ListChildren(ctx context.Context, parent CatalogPath) ([]C
 			continue
 		}
 		var badges []string
+		collType := "collection"
 		if sp.TimeSeries {
 			badges = append(badges, "TS")
+			collType = "timeseries"
 		}
 		if sp.Capped {
 			badges = append(badges, "Capped")
+			if collType == "collection" {
+				collType = "capped"
+			}
 		}
 		if sp.Type == "view" {
 			badges = append(badges, "View")
+			collType = "view"
+		}
+		meta := map[string]string{
+			"collectionType": collType,
+			"hasValidator":   strconv.FormatBool(sp.HasValidator),
+		}
+		if sp.ValidationLevel != "" {
+			meta["validationLevel"] = sp.ValidationLevel
 		}
 		nodes = append(nodes, CatalogNode{
 			Path:        CatalogPath{Catalog: dbName, Kind: NodeCollection, Name: sp.Name},
 			DisplayName: sp.Name,
 			Badges:      badges,
 			Actions:     []string{"query", "inspect", "schemaProfile", "explain"},
+			Meta:        meta,
 		})
 	}
 

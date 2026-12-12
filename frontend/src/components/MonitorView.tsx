@@ -25,6 +25,7 @@ interface MonitorViewProps {
   demoMode: boolean;
   capabilities?: CapabilityManifest;
   embeddedMode?: 'sessions';
+  initialNsFilter?: string;
   onSessionsCountChange?: (count: number) => void;
   onCopy: (text: string, what: string) => void;
   onOpenSql?: (sql: string, title: string, autoRun?: boolean) => void;
@@ -207,9 +208,71 @@ function buildDemoMonitor(conn: ConnectionInfo): MonitorSnapshot {
       ],
       locks: [],
       warnings: [getT()('monitor.demoWarnMongo')],
+      mongoMetrics: {
+        activeOps: 3,
+        dirtyPct: Number((8.4 + Math.random() * 6.5).toFixed(1)),
+        cacheUsedPct: 54.2,
+        readTicketsAvail: 125,
+        readTicketsTotal: 128,
+        writeTicketsAvail: 126,
+        writeTicketsTotal: 128,
+        ticketSource: 'wiredTiger.concurrentTransactions',
+      },
     };
   }
   return getDemoMonitorSql();
+}
+
+function SparklineSvg({
+  values,
+  maxVal,
+  color,
+  threshold,
+}: {
+  values: number[];
+  maxVal: number;
+  color: string;
+  threshold?: number;
+}) {
+  const w = 180;
+  const h = 42;
+  const pad = 3;
+  const safeMax = Math.max(maxVal, 1);
+  const pts = values.map((v, i) => {
+    const x = values.length <= 1 ? w - pad : pad + (i / (values.length - 1)) * (w - pad * 2);
+    const y = h - pad - (Math.min(Math.max(v, 0), safeMax) / safeMax) * (h - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const threshY =
+    threshold !== undefined
+      ? h - pad - (Math.min(Math.max(threshold, 0), safeMax) / safeMax) * (h - pad * 2)
+      : null;
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 42, display: 'block' }}>
+      {threshY !== null && (
+        <line
+          x1={pad}
+          y1={threshY}
+          x2={w - pad}
+          y2={threshY}
+          stroke="var(--warn)"
+          strokeWidth={1}
+          strokeDasharray="3 3"
+        />
+      )}
+      {pts.length > 0 && (
+        <polyline
+          fill="none"
+          stroke={color}
+          strokeWidth={1.75}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          points={pts.join(' ')}
+        />
+      )}
+    </svg>
+  );
 }
 
 function buildDemoTopSQL(conn: ConnectionInfo, foldShards: boolean): TopSQLSnapshot {
@@ -474,7 +537,7 @@ function LockTreeBranch({
   );
 }
 
-export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, onSessionsCountChange, onCopy, onOpenSql }: MonitorViewProps) {
+export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, initialNsFilter, onSessionsCountChange, onCopy, onOpenSql }: MonitorViewProps) {
   const { t, locale } = useI18n();
   const [subTab, setSubTab] = useState<'sessions' | 'locks' | 'topsql' | 'deadlock'>('sessions');
   const [snap, setSnap] = useState<MonitorSnapshot | null>(() => (demoMode ? buildDemoMonitor(conn) : null));
@@ -488,8 +551,42 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, on
   // Sessions filter
   const [sessMode, setSessMode] = useState<'all' | 'active' | 'longtx' | 'blocked'>('active');
   const [filter, setFilter] = useState('');
+  const [nsFilter, setNsFilter] = useState(initialNsFilter ?? '');
+  const [autoRefreshSec, setAutoRefreshSec] = useState<0 | 2 | 5 | 10>(0);
+  const [metricHistory, setMetricHistory] = useState<
+    Array<{
+      ts: number;
+      activeOps: number;
+      dirtyPct: number;
+      cacheUsedPct: number;
+      readAvail: number;
+      readTotal: number;
+      writeAvail: number;
+      writeTotal: number;
+    }>
+  >(() => {
+    if (demoMode && conn.dialect === 'mongodb') {
+      return [6.8, 7.2, 8.9, 10.4, 9.1, 11.3, 12.6, 10.8].map((dirtyPct, i) => ({
+        ts: Date.now() - (8 - i) * 2000,
+        activeOps: 2 + (i % 3),
+        dirtyPct,
+        cacheUsedPct: 54,
+        readAvail: 125 - (i % 2),
+        readTotal: 128,
+        writeAvail: 126 - (i % 3),
+        writeTotal: 128,
+      }));
+    }
+    return [];
+  });
   const [killTarget, setKillTarget] = useState<{ pid: number; opId?: string; terminate: boolean } | null>(null);
   const [expandedFolded, setExpandedFolded] = useState<Record<number, boolean>>({});
+
+  useEffect(() => {
+    if (initialNsFilter !== undefined) {
+      setNsFilter(initialNsFilter);
+    }
+  }, [initialNsFilter]);
 
   // Top SQL controls
   const [orderBy, setOrderBy] = useState<string>('totalMs');
@@ -503,17 +600,45 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, on
   const lockCap = capabilities?.features['monitor.locks'];
   const deadlockAvailable = isMySQL && conn.dialect !== 'sqlite';
 
+  const pushMetricSample = useCallback((nextSnap: MonitorSnapshot) => {
+    if (conn.dialect !== 'mongodb') return;
+    const mm = nextSnap.mongoMetrics;
+    const activeOps = mm?.activeOps ?? nextSnap.sessions?.length ?? 0;
+    const sample = {
+      ts: Date.now(),
+      activeOps,
+      dirtyPct: mm?.dirtyPct ?? 0,
+      cacheUsedPct: mm?.cacheUsedPct ?? 0,
+      readAvail: mm?.readTicketsAvail ?? 0,
+      readTotal: mm?.readTicketsTotal ?? 0,
+      writeAvail: mm?.writeTicketsAvail ?? 0,
+      writeTotal: mm?.writeTicketsTotal ?? 0,
+    };
+    setMetricHistory((prev) => [...prev, sample].slice(-30));
+  }, [conn.dialect]);
+
   const loadSessions = useCallback(async () => {
     if (demoMode) {
       const next = buildDemoMonitor(conn);
       setSnap(next);
+      pushMetricSample(next);
       onSessionsCountChange?.(next.sessions?.length ?? 0);
       return;
     }
     const next = await collectMonitor(conn.id);
     setSnap(next);
+    pushMetricSample(next);
     onSessionsCountChange?.(next.sessions?.length ?? 0);
-  }, [conn, demoMode, locale, onSessionsCountChange]);
+  }, [conn, demoMode, onSessionsCountChange, pushMetricSample]);
+
+  useEffect(() => {
+    if (subTab !== 'sessions' || autoRefreshSec <= 0) return;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void loadSessions().catch(() => {});
+    }, autoRefreshSec * 1000);
+    return () => clearInterval(timer);
+  }, [subTab, autoRefreshSec, loadSessions]);
 
   const loadLockGraph = useCallback(async () => {
     if (demoMode) {
@@ -606,6 +731,13 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, on
       if (sessMode === 'active' && (s.command === 'Sleep' || s.command === 'idle')) return false;
       if (sessMode === 'longtx' && (s.txAgeSec ?? 0) < 10) return false;
       if (sessMode === 'blocked' && !s.waitingForLock && !blockedSet.has(s.id) && !(s.state ?? '').toLowerCase().includes('lock')) return false;
+    }
+    if (nsFilter.trim()) {
+      const nq = nsFilter.trim().toLowerCase();
+      const dotIdx = nq.indexOf('.');
+      const collOnly = dotIdx >= 0 ? nq.slice(dotIdx + 1) : nq;
+      const haystack = `${s.db} ${s.sql}`.toLowerCase();
+      if (!haystack.includes(nq) && (!collOnly || !haystack.includes(collOnly))) return false;
     }
     if (!filter.trim()) return true;
     const q = filter.trim().toLowerCase();
@@ -716,8 +848,101 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, on
                   {m.label}
                 </button>
               ))}
-              <input className="field" style={{ width: 220, marginLeft: 'auto' }} placeholder={t('monitor.sessSearchPlaceholder')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <input className="field" style={{ width: 200, marginLeft: 'auto' }} placeholder={t('monitor.sessSearchPlaceholder')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+              {nsFilter.trim() && (
+                <span className="chip blue" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
+                  <span>{t('monitor.nsFilterChipPrefix')} {nsFilter}</span>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    style={{ width: 16, height: 16 }}
+                    title={t('monitor.clearNsFilterTitle')}
+                    onClick={() => setNsFilter('')}
+                  >
+                    <Icon name="x" size={10} />
+                  </button>
+                </span>
+              )}
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
+                <span className="muted">{t('monitor.autoRefreshLabel')}</span>
+                <select
+                  className="select"
+                  value={autoRefreshSec}
+                  onChange={(e) => setAutoRefreshSec(Number(e.target.value) as 0 | 2 | 5 | 10)}
+                >
+                  <option value={0}>{t('monitor.autoRefreshOff')}</option>
+                  <option value={2}>2s</option>
+                  <option value={5}>5s</option>
+                  <option value={10}>10s</option>
+                </select>
+              </label>
             </div>
+
+            {isMongo && (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(3, minmax(180px, 1fr))',
+                  gap: 10,
+                  marginBottom: 10,
+                }}
+              >
+                <div className="panel-soft" style={{ padding: '8px 10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
+                    <span className="muted" style={{ fontSize: 11, fontWeight: 600 }}>{t('monitor.sparkActiveOpsTitle')}</span>
+                    <span className="mono" style={{ fontSize: 13, fontWeight: 600 }}>
+                      {metricHistory[metricHistory.length - 1]?.activeOps ?? snap?.sessions?.length ?? 0}
+                    </span>
+                  </div>
+                  <SparklineSvg
+                    values={metricHistory.map((m) => m.activeOps)}
+                    maxVal={Math.max(10, ...metricHistory.map((m) => m.activeOps))}
+                    color="var(--accent-hi)"
+                  />
+                </div>
+
+                <div className="panel-soft" style={{ padding: '8px 10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
+                    <span className="muted" style={{ fontSize: 11, fontWeight: 600 }}>{t('monitor.sparkDirtyPctTitle')}</span>
+                    <span
+                      className="mono"
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: (metricHistory[metricHistory.length - 1]?.dirtyPct ?? 0) >= 20 ? 'var(--danger)' : undefined,
+                      }}
+                    >
+                      {(metricHistory[metricHistory.length - 1]?.dirtyPct ?? snap?.mongoMetrics?.dirtyPct ?? 0).toFixed(1)}%
+                    </span>
+                  </div>
+                  <SparklineSvg
+                    values={metricHistory.map((m) => m.dirtyPct)}
+                    maxVal={Math.max(25, ...metricHistory.map((m) => m.dirtyPct))}
+                    color="var(--warn)"
+                    threshold={20}
+                  />
+                  <div className="muted" style={{ fontSize: 10, marginTop: 2 }}>{t('monitor.sparkDirtyThreshLabel')}</div>
+                </div>
+
+                <div className="panel-soft" style={{ padding: '8px 10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
+                    <span className="muted" style={{ fontSize: 11, fontWeight: 600 }}>{t('monitor.sparkTicketsTitle')}</span>
+                    <span className="mono" style={{ fontSize: 11.5 }}>
+                      R {metricHistory[metricHistory.length - 1]?.readAvail ?? snap?.mongoMetrics?.readTicketsAvail ?? 0}/
+                      {metricHistory[metricHistory.length - 1]?.readTotal ?? snap?.mongoMetrics?.readTicketsTotal ?? 0}
+                      {' · '}
+                      W {metricHistory[metricHistory.length - 1]?.writeAvail ?? snap?.mongoMetrics?.writeTicketsAvail ?? 0}/
+                      {metricHistory[metricHistory.length - 1]?.writeTotal ?? snap?.mongoMetrics?.writeTicketsTotal ?? 0}
+                    </span>
+                  </div>
+                  <SparklineSvg
+                    values={metricHistory.map((m) => m.readAvail + m.writeAvail)}
+                    maxVal={Math.max(256, ...metricHistory.map((m) => m.readTotal + m.writeTotal))}
+                    color="var(--ok)"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="kpi-grid">
               <div className="kpi">

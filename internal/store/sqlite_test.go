@@ -301,3 +301,36 @@ func TestListDatabasesNaturalRedisOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestPinnedCollectionsCRUD(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+
+	pinned, err := st.TogglePinCollection(ctx, "conn-mongo", "shop_mongo", "orders")
+	if err != nil || !pinned {
+		t.Fatalf("expected pin=true, got pinned=%v err=%v", pinned, err)
+	}
+	_, err = st.TogglePinCollection(ctx, "conn-mongo", "shop_mongo", "payments")
+	if err != nil {
+		t.Fatalf("second TogglePinCollection failed: %v", err)
+	}
+
+	list, err := st.ListPinnedCollections(ctx, "conn-mongo", "shop_mongo")
+	if err != nil || len(list) != 2 {
+		t.Fatalf("expected 2 pinned collections, got %v err=%v", list, err)
+	}
+
+	pinned, err = st.TogglePinCollection(ctx, "conn-mongo", "shop_mongo", "orders")
+	if err != nil || pinned {
+		t.Fatalf("expected unpin=false, got pinned=%v err=%v", pinned, err)
+	}
+
+	list, err = st.ListPinnedCollections(ctx, "conn-mongo", "shop_mongo")
+	if err != nil || len(list) != 1 || list[0] != "payments" {
+		t.Fatalf("expected only payments remaining, got %v err=%v", list, err)
+	}
+}

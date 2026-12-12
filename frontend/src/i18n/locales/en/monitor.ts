@@ -116,4 +116,12 @@ export const monitor = {
   confirmTargetPrefix: 'Target connection: ',
   confirmTerminateCheck: 'Disconnect completely ({cmd}; unchecked only cancels the active query)',
   confirmExecuteBtn: 'Confirm Terminate',
+  autoRefreshLabel: 'Auto Refresh',
+  autoRefreshOff: 'Off',
+  nsFilterChipPrefix: 'ns:',
+  clearNsFilterTitle: 'Clear namespace filter',
+  sparkActiveOpsTitle: 'ACTIVE OPS (60s)',
+  sparkDirtyPctTitle: 'WIREDTIGER DIRTY %',
+  sparkDirtyThreshLabel: '20% eviction threshold',
+  sparkTicketsTitle: 'EXECUTION TICKETS (7.0+)',
 } as const;

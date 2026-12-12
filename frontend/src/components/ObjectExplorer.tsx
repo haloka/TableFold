@@ -11,7 +11,7 @@ import {
   formatBytes,
   physicalNames,
 } from '../demo/catalog';
-import { type CatalogDriftResult, cancelQueryBackend, listGroupShards, redisSearchKeysBackend } from '../api/client';
+import { type CatalogDriftResult, cancelQueryBackend, listGroupShards, listPinnedCollectionsBackend, redisSearchKeysBackend, togglePinCollectionBackend } from '../api/client';
 import { isMySQLFamily, splitPgScope } from '../lib/cell';
 import { quoteRedisArg, sortRedisDbs } from '../lib/sql';
 import {
@@ -26,7 +26,7 @@ import {
 } from '../lib/redisTree';
 import { inferDemoRedisType } from '../demo/engine';
 import { useI18n, type TranslateFn } from '../i18n';
-import type { CatalogPath, OverviewSubTab, RedisSearchKeyItem } from '../types';
+import type { CapabilityManifest, CatalogPath, OverviewSubTab, RedisSearchKeyItem } from '../types';
 
 export interface TableRef {
   connId: string;
@@ -57,6 +57,7 @@ interface ObjectExplorerProps {
   driftByDb: Record<string, CatalogDriftResult>;
   redisKeyspace?: Record<string, Record<string, number>>;
   dbSizesByConn?: Record<string, Record<string, number>>;
+  capabilitiesByConn?: Record<string, CapabilityManifest>;
   rowHeight: number;
   reveal: RevealRequest | null;
   onUseConnection: (connId: string, db: string) => void;
@@ -71,7 +72,13 @@ interface ObjectExplorerProps {
   onInspectContainer?: (connId: string, path: CatalogPath) => void;
   onCreateContainer?: (connId: string, kind: 'database' | 'schema' | 'collection', catalog?: string) => void;
   onLoadSchema: (connId: string, db: string, groupKey: string) => void;
-  onOpenSelect: (t: TableRef) => void;
+  onOpenSelect: (t: TableRef, opts?: { skipAutoExec?: boolean }) => void;
+  onOpenPipeline?: (t: TableRef) => void;
+  onOpenMongoWatch?: (connId: string, db: string, collection: string) => void;
+  onOpenMonitorNs?: (connId: string, db: string, collection: string) => void;
+  onMongoInsertDoc?: (connId: string, db: string, collection: string) => void;
+  onMongoCreateIndex?: (connId: string, db: string, collection: string, fields?: string[]) => void;
+  onMongoCollectionAction?: (connId: string, db: string, collection: string, action: 'rename' | 'duplicate' | 'createView' | 'validate' | 'compact' | 'clear' | 'drop') => void;
   onDescribe: (t: TableRef) => void;
   onInspectObject?: (t: TableRef, tab?: string) => void;
   onOpenSchemaDiff?: (connId: string, db: string, scopeGroup?: string) => void;
@@ -108,6 +115,8 @@ type Kind =
   | 'col'
   | 'idxs'
   | 'idx'
+  | 'mongoPinned'
+  | 'mongoValidator'
   | 'shards'
   | 'shard'
   | 'hint';
@@ -130,6 +139,7 @@ interface FlatNode {
   redisSearchItem?: RedisSearchKeyItem;
   redisHiddenCount?: number;
   isSingleRedisKey?: boolean;
+  isPinnedMongo?: boolean;
   envTag?: ConnectionInfo['env'];
   inEnvGroup?: boolean;
   meta?: string;
@@ -321,11 +331,64 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
     }
   });
   const [collapsedEnvs, setCollapsedEnvs] = useState<Set<string>>(() => new Set());
+  const [pinnedByDb, setPinnedByDb] = useState<Record<string, string[]>>(() => {
+    try {
+      const raw = localStorage.getItem('tf.mongoPinned');
+      return raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+    } catch {
+      return {};
+    }
+  });
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const searchSeqRef = useRef(0);
   const connectionsRef = useRef(connections);
   connectionsRef.current = connections;
+
+  const ensureMongoPinsLoaded = (connId: string, dbScope: string) => {
+    if (demoMode || !connId || !dbScope) return;
+    const dbKey = `${connId}:${dbScope}`;
+    void listPinnedCollectionsBackend(connId, dbScope)
+      .then((list) => {
+        setPinnedByDb((prev) => ({ ...prev, [dbKey]: list ?? [] }));
+      })
+      .catch(() => {});
+  };
+
+  const toggleMongoPin = (connId: string, dbScope: string, collName: string) => {
+    const dbKey = `${connId}:${dbScope}`;
+    if (demoMode) {
+      setPinnedByDb((prev) => {
+        const cur = prev[dbKey] ?? [];
+        const has = cur.includes(collName);
+        const nextList = has ? cur.filter((x) => x !== collName) : [...cur, collName];
+        const next = { ...prev, [dbKey]: nextList };
+        try {
+          localStorage.setItem('tf.mongoPinned', JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+      return;
+    }
+    void togglePinCollectionBackend(connId, dbScope, collName)
+      .then((isPinned) => {
+        setPinnedByDb((prev) => {
+          const cur = prev[dbKey] ?? [];
+          const nextList = isPinned ? Array.from(new Set([...cur, collName])) : cur.filter((x) => x !== collName);
+          return { ...prev, [dbKey]: nextList };
+        });
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    const c = connections.find((x) => x.id === activeConnId);
+    if (c?.dialect === 'mongodb' && activeDb) {
+      ensureMongoPinsLoaded(c.id, activeDb);
+    }
+  }, [activeConnId, activeDb, demoMode, connections]);
 
   const toggleGroupByEnv = () => {
     setGroupByEnv((v) => {
@@ -827,6 +890,154 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       }
     };
 
+    const pushMongoDbBranch = (conn: ConnectionInfo, dbScope: string, baseDepth: number) => {
+      const groups = groupsForDb(conn.id, dbScope);
+      const did = `d:${conn.id}:${dbScope}`;
+      const dbOpen = isOpen(did);
+      const cachedSz = dbSizesByConn?.[conn.id]?.[dbScope];
+      const meta = cachedSz !== undefined && cachedSz > 0 ? formatBytes(cachedSz) : undefined;
+      out.push({ id: did, kind: 'db', depth: baseDepth, label: dbScope, expandable: true, expanded: dbOpen, conn, db: dbScope, meta });
+      if (!dbOpen) return;
+
+      const dbKey = `${conn.id}:${dbScope}`;
+      const pinnedNames = pinnedByDb[dbKey] ?? [];
+      const pinnedSet = new Set(pinnedNames);
+
+      const pushMongoGroup = (g: GroupInfo, prefixId: string, parentDepth: number, inPinned: boolean) => {
+        const shardCache = remoteShards[`${conn.id}:${dbScope}:${g.key}:${q}`] ?? remoteShards[`${conn.id}:${dbScope}:${g.key}:`];
+        const m = q ? matches(g, q, demoMode, shardCache?.shards) : { group: true, shards: [] };
+        if (q && !m.group && m.shards.length === 0) return;
+        const gid = `${prefixId}:${conn.id}:${dbScope}:${g.key}`;
+        const gOpen = expanded.has(gid) || (q.length > 0 && m.shards.length > 0);
+        out.push({
+          id: gid,
+          kind: 'group',
+          depth: parentDepth,
+          label: g.key,
+          expandable: true,
+          expanded: gOpen,
+          conn,
+          db: dbScope,
+          group: g,
+          isPinnedMongo: pinnedSet.has(g.templateName || g.key),
+        });
+        if (!gOpen) return;
+        const colsId = `gc:${gid}`;
+        const colsOpen = expanded.has(colsId);
+        out.push({
+          id: colsId,
+          kind: 'cols',
+          depth: parentDepth + 1,
+          label: g.columns.length > 0 ? t('explorer.mongoFieldsNode', { count: g.columns.length }) : t('explorer.mongoFieldsLazy'),
+          expandable: true,
+          expanded: colsOpen,
+          conn,
+          db: dbScope,
+          group: g,
+        });
+        if (colsOpen) {
+          for (const c of g.columns) {
+            out.push({ id: `${colsId}:${c.name}`, kind: 'col', depth: parentDepth + 2, label: c.name, expandable: false, expanded: false, conn, db: dbScope, group: g, column: c, meta: c.type });
+          }
+        }
+        const idxCount = g.indexes.length > 0 ? g.indexes.length : (g.indexCount ?? 0);
+        const idxId = `gi:${gid}`;
+        const idxOpen = expanded.has(idxId);
+        out.push({
+          id: idxId,
+          kind: 'idxs',
+          depth: parentDepth + 1,
+          label: idxCount > 0 ? t('explorer.mongoIndexesNode', { count: idxCount }) : t('explorer.mongoIndexesLazy'),
+          expandable: true,
+          expanded: idxOpen,
+          conn,
+          db: dbScope,
+          group: g,
+        });
+        if (idxOpen) {
+          for (const ix of g.indexes) {
+            out.push({ id: `${idxId}:${ix.name}`, kind: 'idx', depth: parentDepth + 2, label: ix.name, expandable: false, expanded: false, conn, db: dbScope, group: g, meta: `(${ix.columns.join(', ')})${ix.unique ? ' UNIQUE' : ''}` });
+          }
+        }
+        out.push({
+          id: `gval:${gid}`,
+          kind: 'mongoValidator',
+          depth: parentDepth + 1,
+          label: t('explorer.mongoValidatorNode'),
+          expandable: false,
+          expanded: false,
+          conn,
+          db: dbScope,
+          group: g,
+          meta: g.hasValidator ? (g.validationLevel || 'strict') : 'off',
+        });
+        if (!inPinned && g.count > 1) {
+          const sid = `gs:${gid}`;
+          const sOpen = expanded.has(sid) || (q.length > 0 && m.shards.length > 0);
+          out.push({ id: sid, kind: 'shards', depth: parentDepth + 1, label: t('explorer.mongoBucketsNode'), expandable: true, expanded: sOpen, conn, db: dbScope, group: g, meta: g.namePattern });
+          if (sOpen) {
+            const names = demoMode ? (q ? m.shards : physicalNames(g)) : shardCache?.shards ?? [g.templateName];
+            const totalInGroup = demoMode ? (q ? names.length : g.count) : shardCache?.total ?? g.count;
+            for (const name of names.slice(0, SHARD_PREVIEW)) {
+              out.push({ id: `${sid}:${name}`, kind: 'shard', depth: parentDepth + 2, label: name, expandable: false, expanded: false, conn, db: dbScope, group: g, physical: name });
+            }
+            const rest = totalInGroup - Math.min(names.length, SHARD_PREVIEW);
+            if (rest > 0) {
+              out.push({ id: `${sid}:more`, kind: 'hint', depth: parentDepth + 2, label: t('explorer.shardsMore', { count: rest.toLocaleString(locale) }), expandable: false, expanded: false, conn });
+            }
+          }
+        }
+      };
+
+      const pinnedGroups = groups.filter((g) => pinnedSet.has(g.templateName || g.key));
+      if (pinnedGroups.length > 0) {
+        const pid = `mpin:${conn.id}:${dbScope}`;
+        const pinOpen = q.length > 0 || !expanded.has(`collapse:${pid}`);
+        out.push({
+          id: pid,
+          kind: 'mongoPinned',
+          depth: baseDepth + 1,
+          label: t('explorer.mongoPinnedNode', { count: pinnedGroups.length }),
+          expandable: true,
+          expanded: pinOpen,
+          conn,
+          db: dbScope,
+        });
+        if (pinOpen) {
+          for (const g of pinnedGroups) {
+            pushMongoGroup(g, 'gp', baseDepth + 2, true);
+          }
+        }
+      }
+
+      const tid = `t:${conn.id}:${dbScope}`;
+      const collsOpen = isOpen(tid);
+      const isSyncing = syncingDbs.has(dbKey);
+      const isLoaded = demoMode || loadedDbs.has(dbKey);
+      const drift = driftByDb[dbKey];
+      const collsMeta = isSyncing
+        ? t('explorer.syncingMeta')
+        : !isLoaded
+          ? t('explorer.notSyncedMeta')
+          : `${groups.length.toLocaleString(locale)}${drift?.changed ? t('explorer.tablesMetaChanged') : ''}`;
+      out.push({
+        id: tid,
+        kind: 'tables',
+        depth: baseDepth + 1,
+        label: t('explorer.mongoCollectionsNode'),
+        expandable: true,
+        expanded: collsOpen,
+        conn,
+        db: dbScope,
+        meta: collsMeta,
+      });
+      if (collsOpen) {
+        for (const g of groups) {
+          pushMongoGroup(g, 'g', baseDepth + 2, false);
+        }
+      }
+    };
+
     const pushDbBranch = (conn: ConnectionInfo, dbScope: string, displayLabel: string, baseDepth: number, pgDb?: string) => {
       const groups = groupsForDb(conn.id, dbScope);
       const did = `d:${conn.id}:${dbScope}`;
@@ -1022,6 +1233,12 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
         }
         return;
       }
+      if (conn.dialect === 'mongodb') {
+        for (const db of conn.databases) {
+          pushMongoDbBranch(conn, db, connDepth + 1);
+        }
+        return;
+      }
       for (const db of conn.databases) {
         pushDbBranch(conn, db, db, connDepth + 1);
       }
@@ -1064,7 +1281,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       }
     }
     return out;
-  }, [connections, expanded, groupByEnv, collapsedEnvs, q, rawFilter, activeConnId, activeConn, activeDb, activeLiveSearch, searchCollapsed, groupsForDb, loadedDbs, syncingDbs, refreshingConns, pgSchemasByDb, loadingPgDbs, driftByDb, demoMode, remoteShards, redisKeyspace, dbSizesByConn, redisViewMode, redisNonEmptyOnly, redisCaseInsensitive, locale, t]);
+  }, [connections, expanded, groupByEnv, collapsedEnvs, pinnedByDb, q, rawFilter, activeConnId, activeConn, activeDb, activeLiveSearch, searchCollapsed, groupsForDb, loadedDbs, syncingDbs, refreshingConns, pgSchemasByDb, loadingPgDbs, driftByDb, demoMode, remoteShards, redisKeyspace, dbSizesByConn, redisViewMode, redisNonEmptyOnly, redisCaseInsensitive, locale, t]);
 
   const virt = useVirtualizer({
     count: nodes.length,
@@ -1134,7 +1351,20 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       });
       return;
     }
+    if (n.kind === 'mongoPinned') {
+      const ck = `collapse:${n.id}`;
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        if (next.has(ck)) next.delete(ck);
+        else next.add(ck);
+        return next;
+      });
+      return;
+    }
     const opening = !expanded.has(n.id);
+    if (opening && n.conn.dialect === 'mongodb' && n.kind === 'db' && n.db) {
+      ensureMongoPinsLoaded(n.conn.id, n.db);
+    }
     if (opening && !demoMode) {
       if (
         n.kind === 'conn' &&
@@ -1154,7 +1384,10 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
           if (n.conn.dialect === 'redis' && (n.kind === 'group' || n.kind === 'shards')) {
             fetchGroupShards(n.conn.id, n.db, n.group.key, q);
           } else {
-            if ((n.kind === 'group' || n.kind === 'cols' || n.kind === 'idxs') && n.group.columns.length === 0) {
+            if (
+              (n.kind === 'group' || n.kind === 'cols' || n.kind === 'idxs') &&
+              (n.group.columns.length === 0 || (n.kind === 'idxs' && n.group.indexes.length === 0 && (n.group.indexCount ?? 0) > 0))
+            ) {
               props.onLoadSchema(n.conn.id, n.db, n.group.key);
             }
             if (n.kind === 'shards') {
@@ -1508,6 +1741,100 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
           { label: t('explorer.ctxCopyName'), onSelect: () => props.onCopy(n.group!.key) },
         ];
       }
+    } else if ((n.kind === 'group' || n.kind === 'shard') && tblRef && n.conn.dialect === 'mongodb') {
+      const collName = n.physical ?? n.group!.templateName ?? n.group!.key;
+      const dbName = n.db!;
+      const idxCount = n.group!.indexCount ?? n.group!.indexes.length;
+      const isRo = n.conn.readOnly;
+      const isView = n.group!.collectionType === 'view' || Boolean(n.group!.badges?.includes('View'));
+      const capManifest = props.capabilitiesByConn?.[n.conn.id];
+      const watchCap = capManifest?.features?.['mongo.change_stream'];
+      const watchDisabled = watchCap?.level === 'none';
+      const isPinned = Boolean(n.isPinnedMongo);
+      const fieldNames = n.group!.columns.map((c) => c.name);
+      items = [
+        {
+          label: t('explorer.ctxMongoViewDocs'),
+          kbd: t('explorer.ctxMongoViewDocsHint'),
+          onSelect: () => props.onOpenSelect(tblRef),
+        },
+        ...(props.onOpenPipeline
+          ? [{ label: t('explorer.ctxMongoPipelineStudio'), kbd: 'Ctrl+Shift+A', onSelect: () => props.onOpenPipeline!(tblRef) }]
+          : []),
+        {
+          label: t('explorer.ctxMongoSchemaValidator'),
+          onSelect: () => (props.onInspectObject ? props.onInspectObject(tblRef, 'schema_profile') : props.onDescribe(tblRef)),
+        },
+        {
+          label: idxCount > 0 ? t('explorer.ctxMongoIndexesStats', { count: idxCount }) : t('explorer.ctxMongoIndexesStatsBase'),
+          onSelect: () => (props.onInspectObject ? props.onInspectObject(tblRef, 'indexes') : props.onDescribe(tblRef)),
+        },
+        {
+          label: t('explorer.ctxMongoCollStats'),
+          onSelect: () => (props.onInspectObject ? props.onInspectObject(tblRef, 'storage') : props.onDescribe(tblRef)),
+        },
+        { separator: true },
+        ...(props.onMongoInsertDoc && !isView
+          ? [{ label: t('explorer.ctxMongoInsertDoc'), disabled: isRo, onSelect: () => props.onMongoInsertDoc!(n.conn.id, dbName, collName) }]
+          : []),
+        ...(props.onOpenMongoWatch
+          ? [
+              {
+                label: t('explorer.ctxMongoWatchColl'),
+                hint: watchDisabled ? (watchCap?.reason || 'ReplicaSet 3.6+') : '3.6+ RS',
+                disabled: watchDisabled,
+                onSelect: () => props.onOpenMongoWatch!(n.conn.id, dbName, collName),
+              },
+            ]
+          : []),
+        ...(props.onOpenMonitorNs
+          ? [{ label: t('explorer.ctxMongoCurrentOp'), hint: 'ns filter', onSelect: () => props.onOpenMonitorNs!(n.conn.id, dbName, collName) }]
+          : []),
+        { separator: true },
+        ...(props.onOpenTransfer
+          ? [
+              { label: t('explorer.ctxMongoExportColl'), onSelect: () => props.onOpenTransfer!(n.conn.id, dbName, 'export', collName) },
+              ...(!isView ? [{ label: t('explorer.ctxMongoImportColl'), disabled: isRo, onSelect: () => props.onOpenTransfer!(n.conn.id, dbName, 'import', collName) }] : []),
+            ]
+          : []),
+        ...(props.onMongoCreateIndex && !isView
+          ? [{ label: t('explorer.ctxMongoNewIndex'), disabled: isRo, onSelect: () => props.onMongoCreateIndex!(n.conn.id, dbName, collName, fieldNames) }]
+          : []),
+        ...(props.onMongoCollectionAction
+          ? [
+              { label: t('explorer.ctxMongoRenameColl'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'rename') },
+              { label: t('explorer.ctxMongoDuplicateColl'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'duplicate') },
+              { label: t('explorer.ctxMongoCreateView'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'createView') },
+              { label: t('explorer.ctxMongoValidateColl'), onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'validate') },
+              ...(!isView ? [{ label: t('explorer.ctxMongoCompactColl'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'compact') }] : []),
+              { separator: true } as MenuItem,
+              ...(!isView ? [{ label: t('explorer.ctxMongoClearColl'), disabled: isRo, danger: true, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'clear') }] : []),
+              { label: t('explorer.ctxMongoDropColl'), kbd: 'Del', disabled: isRo, danger: true, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'drop') },
+            ]
+          : []),
+        { separator: true },
+        { label: isPinned ? t('explorer.ctxMongoUnpinColl') : t('explorer.ctxMongoPinColl'), onSelect: () => toggleMongoPin(n.conn.id, dbName, collName) },
+        { label: t('explorer.ctxInsertName'), onSelect: () => props.onInsert(collName) },
+        { label: t('explorer.ctxMongoCopyCollName'), kbd: 'Alt+Ctrl+C', onSelect: () => props.onCopy(collName) },
+        ...(props.onOpenSchemaDiff
+          ? [{ label: t('explorer.ctxSchemaDiff'), onSelect: () => props.onOpenSchemaDiff!(n.conn.id, dbName, collName) }]
+          : []),
+        { label: t('explorer.ctxSyncDbCatalog'), kbd: 'Ctrl+R', onSelect: () => props.onSyncDb(n.conn.id, dbName) },
+      ];
+    } else if (n.kind === 'idxs' && n.conn.dialect === 'mongodb' && tblRef && props.onMongoCreateIndex) {
+      const collName = n.group!.templateName || n.group!.key;
+      items = [
+        {
+          label: t('explorer.ctxMongoNewIndex'),
+          disabled: n.conn.readOnly,
+          onSelect: () => props.onMongoCreateIndex!(n.conn.id, n.db!, collName, n.group!.columns.map((c) => c.name)),
+        },
+        ...(props.onInspectObject
+          ? [{ label: t('explorer.ctxMongoIndexesStatsBase'), onSelect: () => props.onInspectObject!(tblRef, 'indexes') }]
+          : []),
+      ];
+    } else if (n.kind === 'mongoValidator' && tblRef && props.onInspectObject) {
+      items = [{ label: t('explorer.ctxMongoSchemaValidator'), onSelect: () => props.onInspectObject!(tblRef, 'schema_profile') }];
     } else if ((n.kind === 'group' || n.kind === 'shard') && tblRef) {
       const name = n.physical ?? n.group!.key;
       items = [
@@ -1590,7 +1917,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
     if (items.length) setMenu({ x: e.clientX, y: e.clientY, items });
   };
 
-  const activate = (n: FlatNode) => {
+  const activate = (n: FlatNode, shiftKey = false) => {
     if (n.kind === 'redisToggleEmpty') {
       toggleRedisNonEmpty();
       return;
@@ -1632,7 +1959,15 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       }
     }
     const t = tableRef(n);
-    if (t && (n.kind === 'group' || n.kind === 'shard')) props.onOpenSelect(t);
+    if (n.kind === 'mongoValidator' && t && props.onInspectObject) {
+      props.onInspectObject(t, 'schema_profile');
+      return;
+    }
+    if (n.kind === 'idxs' && n.conn.dialect === 'mongodb' && t && props.onInspectObject) {
+      props.onInspectObject(t, 'indexes');
+      return;
+    }
+    if (t && (n.kind === 'group' || n.kind === 'shard')) props.onOpenSelect(t, { skipAutoExec: shiftKey });
     else if (n.expandable) toggle(n);
     else if (n.kind === 'col') props.onInsert(n.label);
   };
@@ -1656,7 +1991,30 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       }
     } else if (e.key === 'Enter' && cur) {
       e.preventDefault();
-      activate(cur);
+      activate(cur, e.shiftKey);
+    } else if (
+      e.key === 'Delete' &&
+      cur &&
+      cur.conn.dialect === 'mongodb' &&
+      (cur.kind === 'group' || cur.kind === 'shard') &&
+      !cur.conn.readOnly &&
+      cur.db &&
+      cur.group &&
+      props.onMongoCollectionAction
+    ) {
+      e.preventDefault();
+      props.onMongoCollectionAction(cur.conn.id, cur.db, cur.physical ?? cur.group.templateName ?? cur.group.key, 'drop');
+    } else if (
+      e.altKey &&
+      (e.ctrlKey || e.metaKey) &&
+      e.key.toLowerCase() === 'c' &&
+      cur &&
+      cur.conn.dialect === 'mongodb' &&
+      (cur.kind === 'group' || cur.kind === 'shard') &&
+      cur.group
+    ) {
+      e.preventDefault();
+      props.onCopy(cur.physical ?? cur.group.templateName ?? cur.group.key);
     }
   };
 
@@ -1972,9 +2330,23 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
                   if (n.expandable) toggle(n);
                   if (n.kind === 'db') props.onUseConnection(n.conn.id, n.db!);
                 }}
-                onDoubleClick={() => {
-                  if (n.kind === 'group' || n.kind === 'shard' || n.kind === 'redisFolder' || n.kind === 'redisSearchKey') activate(n);
+                onDoubleClick={(e) => {
+                  if (
+                    n.kind === 'group' ||
+                    n.kind === 'shard' ||
+                    n.kind === 'redisFolder' ||
+                    n.kind === 'redisSearchKey' ||
+                    n.kind === 'mongoValidator' ||
+                    (n.kind === 'idxs' && n.conn.dialect === 'mongodb')
+                  ) {
+                    activate(n, e.shiftKey);
+                  }
                 }}
+                onToggleMongoPin={
+                  n.conn.dialect === 'mongodb' && n.kind === 'group' && n.db && n.group
+                    ? () => toggleMongoPin(n.conn.id, n.db!, n.group!.templateName || n.group!.key)
+                    : undefined
+                }
                 onScanFolder={
                   n.kind === 'redisFolder' && n.redisFolder && n.db
                     ? () => props.onScanRedisPrefix?.(n.conn.id, n.db!, n.redisFolder!.scanPattern)
@@ -2067,6 +2439,8 @@ const KIND_ICON: Partial<Record<Kind, IconName>> = {
   redisSearchKey: 'key',
   cols: 'columns',
   idxs: 'index',
+  mongoPinned: 'starFilled',
+  mongoValidator: 'shield',
   shards: 'layers',
   shard: 'key',
   idx: 'index',
@@ -2080,13 +2454,14 @@ interface TreeRowProps {
   locale: string;
   t: TranslateFn;
   onClick: () => void;
-  onDoubleClick: () => void;
+  onDoubleClick: (e: ReactMouseEvent) => void;
+  onToggleMongoPin?: () => void;
   onScanFolder?: () => void;
   onOpenConnOverview?: () => void;
   onContextMenu: (e: ReactMouseEvent) => void;
 }
 
-function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleClick, onScanFolder, onOpenConnOverview, onContextMenu }: TreeRowProps) {
+function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleClick, onToggleMongoPin, onScanFolder, onOpenConnOverview, onContextMenu }: TreeRowProps) {
   const pad = 4 + n.depth * 12 + (n.expandable ? 0 : 18);
   const g = n.group;
   if (n.kind === 'envGroup' && n.envTag) {
@@ -2125,6 +2500,10 @@ function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleCli
   if (n.kind === 'shard' && n.conn.dialect !== 'redis') icon = 'table';
   if (n.kind === 'shard' && n.conn.dialect === 'redis') iconColor = 'var(--syn-string)';
   if (n.kind === 'redisFolder' || n.kind === 'redisSearchFolder') iconColor = 'var(--accent-text)';
+  if (n.kind === 'mongoPinned') iconColor = 'var(--warn)';
+  if (n.kind === 'mongoValidator') {
+    iconColor = n.meta && n.meta !== 'off' ? 'var(--ok)' : 'var(--muted)';
+  }
   if (n.kind === 'redisSearchKey') {
     iconColor = n.redisSearchItem?.exactMatch ? 'var(--ok)' : 'var(--syn-string)';
   }
@@ -2190,9 +2569,11 @@ function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleCli
             ? t('explorer.redisKeyTitleTip', { name: n.redisSearchItem.key })
             : n.conn.dialect === 'redis' && (n.kind === 'shard' || (n.kind === 'group' && (n.isSingleRedisKey || g?.kind === 'single')))
               ? t('explorer.redisKeyTitleTip', { name: n.physical ?? g?.templateName ?? n.label })
-              : g && n.kind === 'group'
-                ? t('explorer.groupTitleTip', { name: g.displayName })
-                : undefined;
+              : g && n.kind === 'group' && n.conn.dialect === 'mongodb'
+                ? `${g.displayName} · ${t('explorer.mongoShiftSkipTip')}`
+                : g && n.kind === 'group'
+                  ? t('explorer.groupTitleTip', { name: g.displayName })
+                  : undefined;
 
   const isConnAlertEnv = n.kind === 'conn' && (n.conn.env === 'PROD' || n.conn.env === 'STAGING');
   const connPillLabel =
@@ -2249,9 +2630,36 @@ function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleCli
           </span>
         </>
       )}
-      {n.kind === 'group' && g?.kind === 'rule' && <span className="tag rule">{t('explorer.tagRule')}</span>}
-      {n.kind === 'group' && g?.kind === 'auto' && !g.noPK && <span className="tag">{t('explorer.tagAuto')}</span>}
-      {n.kind === 'group' && g?.noPK && <span className="tag warn">{t('explorer.tagNoPk')}</span>}
+      {n.kind === 'group' && n.conn.dialect === 'mongodb' && g?.badges?.map((b) => (
+        <span
+          key={b}
+          className={`tag ${b === 'TS' ? 'ok' : b === 'Capped' ? 'warn' : b === 'View' ? 'rule' : ''}`}
+          style={{ fontSize: 10, padding: '0 4px' }}
+        >
+          {b}
+        </span>
+      ))}
+      {n.kind === 'group' && n.conn.dialect === 'mongodb' && (g?.indexCount ?? 0) > 0 && (
+        <span className="count">{g!.indexCount} idx</span>
+      )}
+      {n.kind === 'group' && n.conn.dialect === 'mongodb' && onToggleMongoPin && (
+        <button
+          type="button"
+          className={`tree-conn-info-btn ${n.isPinnedMongo ? 'active' : ''}`}
+          style={n.isPinnedMongo ? { opacity: 1, color: 'var(--warn)' } : undefined}
+          title={t('explorer.mongoPinBtnTitle')}
+          aria-label={t('explorer.mongoPinBtnTitle')}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleMongoPin();
+          }}
+        >
+          <Icon name={n.isPinnedMongo ? 'starFilled' : 'star'} size={11} />
+        </button>
+      )}
+      {n.kind === 'group' && n.conn.dialect !== 'mongodb' && g?.kind === 'rule' && <span className="tag rule">{t('explorer.tagRule')}</span>}
+      {n.kind === 'group' && n.conn.dialect !== 'mongodb' && g?.kind === 'auto' && !g.noPK && <span className="tag">{t('explorer.tagAuto')}</span>}
+      {n.kind === 'group' && n.conn.dialect !== 'mongodb' && g?.noPK && <span className="tag warn">{t('explorer.tagNoPk')}</span>}
       {n.kind === 'group' && g && g.count > 1 && <span className="count">{g.count.toLocaleString(locale)}</span>}
       {n.kind === 'redisSearchKey' && n.redisSearchItem?.exactMatch && (
         <span className="tnode-exact-tag">{t('explorer.redisSearchExactTag')}</span>
@@ -2273,7 +2681,7 @@ function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleCli
           {t('explorer.redisFolderScanBtn')}
         </button>
       )}
-      {(n.kind === 'col' || n.kind === 'idx') && n.meta && <span className="type">{n.meta}</span>}
+      {(n.kind === 'col' || n.kind === 'idx' || n.kind === 'mongoValidator') && n.meta && <span className="type">{n.meta}</span>}
       {(n.kind === 'db' || n.kind === 'redisFolder' || n.kind === 'redisSearchFolder' || n.kind === 'pgdb' || n.kind === 'tables' || n.kind === 'views' || n.kind === 'routines' || n.kind === 'cols' || n.kind === 'shards') && n.meta && (
         <span className="count">{n.meta}</span>
       )}

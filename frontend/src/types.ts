@@ -232,9 +232,21 @@ export type DocKind =
   | 'schema-diff'
   | 'designer'
   | 'transfer'
-  | 'audit';
+  | 'audit'
+  | 'mongo-watch';
 
 export type OverviewSubTab = 'overview' | 'databases' | 'variables' | 'status' | 'processes' | 'commands';
+
+export interface WatchTarget {
+  db: string;
+  collection: string;
+  requestSeq?: number;
+}
+
+export interface MonitorTarget {
+  ns?: string;
+  requestSeq?: number;
+}
 
 export interface InspectTarget {
   catalog?: string;
@@ -279,6 +291,8 @@ export interface Doc {
   schemaDiffScopeGroup?: string;
   designerTarget?: DesignerTarget;
   transferTarget?: TransferTarget;
+  watchTarget?: WatchTarget;
+  monitorTarget?: MonitorTarget;
   overviewSubTab?: OverviewSubTab;
   overviewSubTabSeq?: number;
 }

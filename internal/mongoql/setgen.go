@@ -6,6 +6,7 @@ import (
 
 	"github.com/haloka/TableFold/internal/driver"
 	"github.com/haloka/TableFold/internal/i18n"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // GenerateSetRequest describes a double-click edit on a MongoDB document field/node.
@@ -130,6 +131,211 @@ func GenerateSet(req GenerateSetRequest) (GenerateSetResult, error) {
 		TypeChangeNote: typeNote,
 		Notes:          typeNote,
 	}, nil
+}
+
+// GenerateMongoMutationRequest describes a document CRUD mutation in MongoDB Workbench v2.
+type GenerateMongoMutationRequest struct {
+	Op            string      `json:"op"` // "set" | "addField" | "unset" | "push" | "insertOne" | "replaceOne" | "deleteMany"
+	Collection    string      `json:"collection"`
+	DocIDEJSON    string      `json:"docIdEjson,omitempty"`
+	DocIDsEJSON   []string    `json:"docIdsEjson,omitempty"`
+	Path          string      `json:"path,omitempty"`
+	PathSegments  []string    `json:"pathSegments,omitempty"`
+	OldValueEJSON string      `json:"oldValueEjson,omitempty"`
+	OldMissing    bool        `json:"oldMissing,omitempty"`
+	NewValueEJSON string      `json:"newValueEjson,omitempty"`
+	DocumentEJSON string      `json:"documentEjson,omitempty"`
+	GuardOld      bool        `json:"guardOld"`
+	Locale        i18n.Locale `json:"-"`
+}
+
+// GenerateMongoMutation builds a shell statement for single-field, subdocument, full-doc, or batch-delete mutations.
+func GenerateMongoMutation(req GenerateMongoMutationRequest) (GenerateSetResult, error) {
+	coll := strings.TrimSpace(req.Collection)
+	if coll == "" {
+		return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_coll"))
+	}
+	collRef := formatShellCollRef(coll)
+
+	switch strings.TrimSpace(req.Op) {
+	case "", "set":
+		return GenerateSet(GenerateSetRequest{
+			Collection:    coll,
+			DocIDEJSON:    req.DocIDEJSON,
+			Path:          req.Path,
+			PathSegments:  req.PathSegments,
+			OldValueEJSON: req.OldValueEJSON,
+			OldMissing:    req.OldMissing,
+			NewValueEJSON: req.NewValueEJSON,
+			GuardOld:      req.GuardOld,
+			Locale:        req.Locale,
+		})
+
+	case "addField":
+		return GenerateSet(GenerateSetRequest{
+			Collection:    coll,
+			DocIDEJSON:    req.DocIDEJSON,
+			Path:          req.Path,
+			PathSegments:  req.PathSegments,
+			OldMissing:    true,
+			NewValueEJSON: req.NewValueEJSON,
+			GuardOld:      req.GuardOld,
+			Locale:        req.Locale,
+		})
+
+	case "unset":
+		segs, dotPath, err := normalizeMutationPath(req)
+		if err != nil {
+			return GenerateSetResult{}, err
+		}
+		if strings.TrimSpace(req.DocIDEJSON) == "" {
+			return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_id"))
+		}
+		idLit, _, err := driver.EJSONValueToShellLiteral([]byte(req.DocIDEJSON))
+		if err != nil {
+			return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_id_ejson"), err)
+		}
+		needsUnsetField := false
+		for _, s := range segs {
+			if strings.Contains(s, ".") || strings.HasPrefix(s, "$") {
+				needsUnsetField = true
+				break
+			}
+		}
+		if needsUnsetField {
+			expr := buildNestedUnsetFieldExpr(segs)
+			stmt := fmt.Sprintf("%s.updateOne(\n  { _id: %s },\n  [{ $replaceWith: %s }]\n)", collRef, idLit, expr)
+			return GenerateSetResult{
+				Statement:    stmt,
+				UsedSetField: true,
+				Notes:        i18n.TLocale(req.Locale, "mongoql.setgen_unsetfield_note"),
+			}, nil
+		}
+		filterParts := []string{fmt.Sprintf("_id: %s", idLit)}
+		if req.GuardOld && strings.TrimSpace(req.OldValueEJSON) != "" && !req.OldMissing {
+			oldLit, _, oerr := driver.EJSONValueToShellLiteral([]byte(req.OldValueEJSON))
+			if oerr == nil && oldLit != "" {
+				guardComment := i18n.TLocale(req.Locale, "mongoql.setgen_guard_comment")
+				filterParts = append(filterParts, fmt.Sprintf("%q: %s /* %s */", dotPath, oldLit, guardComment))
+			}
+		}
+		stmt := fmt.Sprintf("%s.updateOne(\n  { %s },\n  { $unset: { %q: \"\" } }\n)", collRef, strings.Join(filterParts, ", "), dotPath)
+		return GenerateSetResult{Statement: stmt}, nil
+
+	case "push":
+		segs, dotPath, err := normalizeMutationPath(req)
+		if err != nil {
+			return GenerateSetResult{}, err
+		}
+		_ = segs
+		if strings.TrimSpace(req.DocIDEJSON) == "" {
+			return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_id"))
+		}
+		idLit, _, err := driver.EJSONValueToShellLiteral([]byte(req.DocIDEJSON))
+		if err != nil {
+			return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_id_ejson"), err)
+		}
+		newLit, _, err := driver.EJSONValueToShellLiteral([]byte(req.NewValueEJSON))
+		if err != nil {
+			return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_new_ejson"), err)
+		}
+		stmt := fmt.Sprintf("%s.updateOne(\n  { _id: %s },\n  { $push: { %q: %s } }\n)", collRef, idLit, dotPath, newLit)
+		return GenerateSetResult{Statement: stmt}, nil
+
+	case "insertOne":
+		docLit, err := formatDocumentEJSONToShell(req.DocumentEJSON, req.Locale)
+		if err != nil {
+			return GenerateSetResult{}, err
+		}
+		stmt := fmt.Sprintf("%s.insertOne(%s)", collRef, docLit)
+		return GenerateSetResult{Statement: stmt}, nil
+
+	case "replaceOne":
+		if strings.TrimSpace(req.DocIDEJSON) == "" {
+			return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_id"))
+		}
+		idLit, _, err := driver.EJSONValueToShellLiteral([]byte(req.DocIDEJSON))
+		if err != nil {
+			return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_id_ejson"), err)
+		}
+		docLit, err := formatDocumentEJSONToShell(req.DocumentEJSON, req.Locale)
+		if err != nil {
+			return GenerateSetResult{}, err
+		}
+		stmt := fmt.Sprintf("%s.replaceOne(\n  { _id: %s },\n  %s\n)", collRef, idLit, docLit)
+		return GenerateSetResult{Statement: stmt}, nil
+
+	case "deleteMany":
+		if len(req.DocIDsEJSON) == 0 {
+			return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_id"))
+		}
+		idLits := make([]string, 0, len(req.DocIDsEJSON))
+		for _, rawID := range req.DocIDsEJSON {
+			lit, _, err := driver.EJSONValueToShellLiteral([]byte(rawID))
+			if err != nil {
+				return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_id_ejson"), err)
+			}
+			idLits = append(idLits, lit)
+		}
+		if len(idLits) == 1 {
+			stmt := fmt.Sprintf("%s.deleteOne({ _id: %s })", collRef, idLits[0])
+			return GenerateSetResult{Statement: stmt}, nil
+		}
+		stmt := fmt.Sprintf("%s.deleteMany({ _id: { $in: [%s] } })", collRef, strings.Join(idLits, ", "))
+		return GenerateSetResult{Statement: stmt}, nil
+
+	default:
+		return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.unsupported_op", req.Op))
+	}
+}
+
+func normalizeMutationPath(req GenerateMongoMutationRequest) ([]string, string, error) {
+	segs := req.PathSegments
+	if len(segs) == 0 {
+		if strings.TrimSpace(req.Path) == "" {
+			return nil, "", fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_path"))
+		}
+		segs = strings.Split(req.Path, ".")
+	}
+	for _, s := range segs {
+		if s == "_id" && len(segs) == 1 {
+			return nil, "", fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_no_edit_id"))
+		}
+	}
+	return segs, strings.Join(segs, "."), nil
+}
+
+func formatDocumentEJSONToShell(rawDoc string, loc i18n.Locale) (string, error) {
+	trimmed := strings.TrimSpace(rawDoc)
+	if trimmed == "" {
+		return "", fmt.Errorf("%s", i18n.TLocale(loc, "mongoql.setgen_bad_doc_ejson"))
+	}
+	var doc bson.D
+	if err := bson.UnmarshalExtJSON([]byte(trimmed), false, &doc); err != nil {
+		return "", fmt.Errorf("%s: %w", i18n.TLocale(loc, "mongoql.setgen_bad_doc_ejson"), err)
+	}
+	lit, _, err := driver.EJSONValueToShellLiteral([]byte(trimmed))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", i18n.TLocale(loc, "mongoql.setgen_bad_doc_ejson"), err)
+	}
+	return lit, nil
+}
+
+func buildNestedUnsetFieldExpr(segs []string) string {
+	if len(segs) == 1 {
+		return fmt.Sprintf("{ $unsetField: { field: { $literal: %q }, input: \"$$ROOT\" } }", segs[0])
+	}
+	var build func(idx int, inputExpr string) string
+	build = func(idx int, inputExpr string) string {
+		fieldLit := fmt.Sprintf("{ $literal: %q }", segs[idx])
+		if idx == len(segs)-1 {
+			return fmt.Sprintf("{ $unsetField: { field: %s, input: %s } }", fieldLit, inputExpr)
+		}
+		childInput := fmt.Sprintf("{ $ifNull: [{ $getField: { field: %s, input: %s } }, {}] }", fieldLit, inputExpr)
+		childVal := build(idx+1, childInput)
+		return fmt.Sprintf("{ $setField: { field: %s, input: %s, value: %s } }", fieldLit, inputExpr, childVal)
+	}
+	return build(0, `"$$ROOT"`)
 }
 
 func formatShellCollRef(coll string) string {

@@ -215,4 +215,8 @@ export const query = {
   deleteSnippetConfirm: '确定删除自定义代码片段「{title}」？',
   hideBuiltinSnippetConfirm: '确定隐藏内置片段「{title}」？随时可从底部链接一键恢复。',
   resetBuiltinSnippetConfirm: '确定将「{title}」恢复为默认内置模板？',
+  cmMongoCursor: '游标链式方法',
+  cmMongoQueryOp: '查询操作符',
+  cmMongoUpdateOp: '更新操作符',
+  cmMongoFieldSampled: '{type} · 采样字段',
 } as const satisfies Record<keyof typeof enQuery, string>;

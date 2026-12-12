@@ -598,53 +598,314 @@ function redisCompletionSource(groupsRef: { current: GroupInfo[] }): CompletionS
   };
 }
 
-function mongoCompletionSource(groupsRef: { current: GroupInfo[] }): CompletionSource {
-  return (context: CompletionContext): CompletionResult | null => {
+function findEnclosingMongoCall(src: string): {
+  collection: string;
+  method: string;
+  argIndex: number;
+  inOpenCall: boolean;
+  chainPrefix: string | null;
+} | null {
+  // Check trailing dot chain after a closed method call: e.g. db.users.find({}).so
+  const chainMatch = src.match(/(?:db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([A-Za-z_]\w*)))\s*(?:\.[A-Za-z_]\w*\s*\([\s\S]*?\))+\s*\.([A-Za-z_]\w*)?$/);
+  if (chainMatch) {
+    // Verify trailing parens are balanced from the end of db.<coll>
+    const dbIdx = src.lastIndexOf('db.');
+    const tail = dbIdx >= 0 ? src.slice(dbIdx) : src;
+    let depth = 0;
+    let inStr: string | null = null;
+    for (let i = 0; i < tail.length; i++) {
+      const ch = tail[i];
+      if (inStr) {
+        if (ch === '\\') {
+          i++;
+          continue;
+        }
+        if (ch === inStr) inStr = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === '`') inStr = ch;
+      else if (ch === '(' || ch === '{' || ch === '[') depth++;
+      else if (ch === ')' || ch === '}' || ch === ']') depth--;
+    }
+    if (depth === 0) {
+      return {
+        collection: chainMatch[1] || chainMatch[2] || '',
+        method: '',
+        argIndex: 0,
+        inOpenCall: false,
+        chainPrefix: chainMatch[3] ?? '',
+      };
+    }
+  }
+
+  // Locate most recent db.<coll>.<method>( in current slice
+  const callRegex = /db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([A-Za-z_]\w*))\s*\.([A-Za-z_]\w*)\s*\(/g;
+  let lastMatch: RegExpExecArray | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = callRegex.exec(src)) !== null) {
+    lastMatch = m;
+  }
+  if (!lastMatch) return null;
+
+  const afterOpenParen = src.slice(lastMatch.index + lastMatch[0].length);
+  let parenDepth = 1;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  let argIndex = 0;
+  let inStr: string | null = null;
+  for (let i = 0; i < afterOpenParen.length; i++) {
+    const ch = afterOpenParen[i];
+    if (inStr) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === inStr) inStr = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') inStr = ch;
+    else if (ch === '(') parenDepth++;
+    else if (ch === ')') parenDepth--;
+    else if (ch === '{') braceDepth++;
+    else if (ch === '}') braceDepth--;
+    else if (ch === '[') bracketDepth++;
+    else if (ch === ']') bracketDepth--;
+    else if (ch === ',' && parenDepth === 1 && braceDepth === 0 && bracketDepth === 0) {
+      argIndex++;
+    }
+    if (parenDepth <= 0) break;
+  }
+
+  // Also track chained calls after .find(...) like .sort({ | })
+  let activeMethod = lastMatch[3] || '';
+  if (parenDepth <= 0) {
+    const subCallRegex = /\.([A-Za-z_]\w*)\s*\(/g;
+    let subMatch: RegExpExecArray | null;
+    while ((subMatch = subCallRegex.exec(afterOpenParen)) !== null) {
+      activeMethod = subMatch[1];
+    }
+    // Re-check depth in the tail sub-call
+    const lastSubIdx = afterOpenParen.lastIndexOf('(');
+    if (lastSubIdx >= 0) {
+      let subDepth = 0;
+      let sStr: string | null = null;
+      for (let i = afterOpenParen.lastIndexOf(`.${activeMethod}`); i < afterOpenParen.length; i++) {
+        const ch = afterOpenParen[i];
+        if (sStr) {
+          if (ch === '\\') {
+            i++;
+            continue;
+          }
+          if (ch === sStr) sStr = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === '`') sStr = ch;
+        else if (ch === '(') subDepth++;
+        else if (ch === ')') subDepth--;
+      }
+      if (subDepth > 0) {
+        return {
+          collection: lastMatch[1] || lastMatch[2] || '',
+          method: activeMethod,
+          argIndex: 0,
+          inOpenCall: true,
+          chainPrefix: null,
+        };
+      }
+    }
+    return null;
+  }
+
+  return {
+    collection: lastMatch[1] || lastMatch[2] || '',
+    method: activeMethod,
+    argIndex,
+    inOpenCall: true,
+    chainPrefix: null,
+  };
+}
+
+function mongoCompletionSource(
+  groupsRef: { current: GroupInfo[] },
+  ensureColumnsRef: { current?: (groupKey: string) => Promise<ColumnInfo[]> }
+): CompletionSource {
+  return async (context: CompletionContext): Promise<CompletionResult | null> => {
     const t = getT();
-    const methods: Completion[] = [
-      { label: 'find', type: 'method', detail: t('query.cmMongoFind'), apply: 'find({})', boost: 8 },
-      { label: 'findOne', type: 'method', detail: t('query.cmMongoFindOne'), apply: 'findOne({})', boost: 7 },
-      { label: 'aggregate', type: 'method', detail: t('query.cmMongoAggregate'), apply: 'aggregate([])', boost: 8 },
-      { label: 'countDocuments', type: 'method', detail: t('query.cmMongoCount'), apply: 'countDocuments({})', boost: 6 },
-      { label: 'distinct', type: 'method', detail: t('query.cmMongoDistinct'), boost: 5 },
-      { label: 'updateOne', type: 'method', detail: t('query.cmMongoUpdateOne'), boost: 5 },
-      { label: 'updateMany', type: 'method', detail: t('query.cmMongoUpdateMany'), boost: 4 },
-      { label: 'deleteOne', type: 'method', detail: t('query.cmMongoDeleteOne'), boost: 4 },
-      { label: 'explain', type: 'method', detail: t('query.cmMongoExplain'), apply: 'explain("executionStats")', boost: 6 },
-      { label: 'getIndexes', type: 'method', detail: t('query.cmMongoGetIndexes'), apply: 'getIndexes()', boost: 5 },
-      { label: 'createIndex', type: 'method', detail: t('query.cmMongoCreateIndex'), boost: 5 },
+    const collMethods: Completion[] = [
+      { label: 'find', type: 'method', detail: t('query.cmMongoFind'), apply: 'find({})', boost: 10 },
+      { label: 'findOne', type: 'method', detail: t('query.cmMongoFindOne'), apply: 'findOne({})', boost: 8 },
+      { label: 'aggregate', type: 'method', detail: t('query.cmMongoAggregate'), apply: 'aggregate([])', boost: 9 },
+      { label: 'countDocuments', type: 'method', detail: t('query.cmMongoCount'), apply: 'countDocuments({})', boost: 7 },
+      { label: 'estimatedDocumentCount', type: 'method', detail: t('query.cmMongoCount'), apply: 'estimatedDocumentCount()', boost: 5 },
+      { label: 'distinct', type: 'method', detail: t('query.cmMongoDistinct'), boost: 6 },
+      { label: 'insertOne', type: 'method', detail: 'Insert document', apply: 'insertOne({})', boost: 6 },
+      { label: 'insertMany', type: 'method', detail: 'Insert documents', apply: 'insertMany([])', boost: 5 },
+      { label: 'updateOne', type: 'method', detail: t('query.cmMongoUpdateOne'), boost: 7 },
+      { label: 'updateMany', type: 'method', detail: t('query.cmMongoUpdateMany'), boost: 6 },
+      { label: 'replaceOne', type: 'method', detail: 'Replace document', boost: 5 },
+      { label: 'deleteOne', type: 'method', detail: t('query.cmMongoDeleteOne'), boost: 6 },
+      { label: 'deleteMany', type: 'method', detail: 'Delete documents', boost: 5 },
+      { label: 'explain', type: 'method', detail: t('query.cmMongoExplain'), apply: 'explain("executionStats")', boost: 7 },
+      { label: 'getIndexes', type: 'method', detail: t('query.cmMongoGetIndexes'), apply: 'getIndexes()', boost: 6 },
+      { label: 'createIndex', type: 'method', detail: t('query.cmMongoCreateIndex'), boost: 6 },
+      { label: 'dropIndex', type: 'method', detail: 'Drop index', boost: 4 },
+      { label: 'hideIndex', type: 'method', detail: 'Hide index', boost: 4 },
+      { label: 'unhideIndex', type: 'method', detail: 'Unhide index', boost: 4 },
+      { label: 'stats', type: 'method', detail: 'Collection stats', apply: 'stats()', boost: 5 },
+      { label: 'validate', type: 'method', detail: 'Validate collection', apply: 'validate()', boost: 4 },
+      { label: 'renameCollection', type: 'method', detail: 'Rename collection', boost: 4 },
+      { label: 'compact', type: 'method', detail: 'Compact collection', apply: 'compact()', boost: 3 },
+    ];
+    const chainMethods: Completion[] = [
+      { label: 'sort', type: 'method', detail: 'Sort cursor', apply: 'sort({ _id: -1 })', boost: 10 },
+      { label: 'limit', type: 'method', detail: 'Limit results', apply: 'limit(50)', boost: 10 },
+      { label: 'skip', type: 'method', detail: 'Skip documents', apply: 'skip(0)', boost: 8 },
+      { label: 'projection', type: 'method', detail: 'Field projection', apply: 'projection({})', boost: 8 },
+      { label: 'hint', type: 'method', detail: 'Force index hint', apply: 'hint({})', boost: 7 },
+      { label: 'collation', type: 'method', detail: 'Collation rules', apply: 'collation({ locale: "en" })', boost: 6 },
+      { label: 'maxTimeMS', type: 'method', detail: 'Query timeout ms', apply: 'maxTimeMS(10000)', boost: 7 },
+      { label: 'explain', type: 'method', detail: t('query.cmMongoExplain'), apply: 'explain("executionStats")', boost: 9 },
+      { label: 'count', type: 'method', detail: 'Cursor count', apply: 'count()', boost: 5 },
+      { label: 'toArray', type: 'method', detail: 'Materialize array', apply: 'toArray()', boost: 5 },
+    ];
+    const bsonCtors: Completion[] = [
       { label: 'ObjectId', type: 'function', detail: 'BSON ObjectId', apply: 'ObjectId("")', boost: 6 },
       { label: 'ISODate', type: 'function', detail: 'BSON Date', apply: 'ISODate("")', boost: 6 },
       { label: 'NumberLong', type: 'function', detail: 'BSON Int64', apply: 'NumberLong("")', boost: 5 },
+      { label: 'NumberInt', type: 'function', detail: 'BSON Int32', apply: 'NumberInt(0)', boost: 5 },
       { label: 'NumberDecimal', type: 'function', detail: 'BSON Decimal128', apply: 'NumberDecimal("")', boost: 5 },
-      { label: '$match', type: 'keyword', detail: t('query.cmStageMatch'), boost: 5 },
-      { label: '$group', type: 'keyword', detail: t('query.cmStageGroup'), boost: 5 },
-      { label: '$project', type: 'keyword', detail: t('query.cmStageProject'), boost: 5 },
-      { label: '$unwind', type: 'keyword', detail: t('query.cmStageUnwind'), boost: 5 },
-      { label: '$sort', type: 'keyword', detail: t('query.cmStageSort'), boost: 5 },
-      { label: '$limit', type: 'keyword', detail: t('query.cmStageLimit'), boost: 5 },
-      { label: '$set', type: 'keyword', detail: t('query.cmStageSet'), boost: 5 },
+      { label: 'Double', type: 'function', detail: 'BSON Double', apply: 'Double(0.0)', boost: 4 },
+      { label: 'Timestamp', type: 'function', detail: 'BSON Timestamp', apply: 'Timestamp(0, 0)', boost: 4 },
+      { label: 'UUID', type: 'function', detail: 'BSON UUID', apply: 'UUID("")', boost: 4 },
+      { label: 'RegExp', type: 'function', detail: 'BSON RegExp', apply: 'RegExp("", "i")', boost: 4 },
     ];
+    const queryOps: Completion[] = [
+      '$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin',
+      '$and', '$or', '$nor', '$not', '$exists', '$type', '$regex',
+      '$elemMatch', '$size', '$all', '$expr',
+    ].map((op, i) => ({ label: op, type: 'keyword', detail: 'Query operator', boost: 9 - Math.min(i, 5) * 0.2 }));
+    const updateOps: Completion[] = [
+      '$set', '$unset', '$inc', '$push', '$pull', '$addToSet',
+      '$pop', '$rename', '$min', '$max', '$mul', '$currentDate', '$setOnInsert',
+    ].map((op, i) => ({ label: op, type: 'keyword', detail: 'Update operator', boost: 9 - Math.min(i, 5) * 0.2 }));
+    const pipelineOps: Completion[] = [
+      { label: '$match', type: 'keyword', detail: t('query.cmStageMatch'), boost: 10 },
+      { label: '$group', type: 'keyword', detail: t('query.cmStageGroup'), boost: 9 },
+      { label: '$project', type: 'keyword', detail: t('query.cmStageProject'), boost: 9 },
+      { label: '$unwind', type: 'keyword', detail: t('query.cmStageUnwind'), boost: 8 },
+      { label: '$sort', type: 'keyword', detail: t('query.cmStageSort'), boost: 9 },
+      { label: '$limit', type: 'keyword', detail: t('query.cmStageLimit'), boost: 9 },
+      { label: '$skip', type: 'keyword', detail: 'Skip docs', boost: 8 },
+      { label: '$lookup', type: 'keyword', detail: 'Join collection', boost: 8 },
+      { label: '$addFields', type: 'keyword', detail: 'Compute fields', boost: 8 },
+      { label: '$set', type: 'keyword', detail: t('query.cmStageSet'), boost: 8 },
+      { label: '$unset', type: 'keyword', detail: 'Remove fields', boost: 7 },
+      { label: '$count', type: 'keyword', detail: 'Count docs', boost: 7 },
+      { label: '$facet', type: 'keyword', detail: 'Multi-pipeline', boost: 6 },
+      { label: '$out', type: 'keyword', detail: 'Write collection', boost: 5 },
+      { label: '$merge', type: 'keyword', detail: 'Merge collection', boost: 5 },
+      { label: '$replaceWith', type: 'keyword', detail: 'Replace root doc', boost: 6 },
+      ...queryOps.map((q) => ({ ...q, boost: 4 })),
+    ];
+
+    const slice = context.state.doc.sliceString(Math.max(0, context.pos - 2000), context.pos);
     const word = context.matchBefore(/[\w.$]*/);
-    if (!word || (word.from === word.to && !context.explicit)) return null;
-    const text = word.text;
-    const options: Completion[] = [];
-    if (text.startsWith('db.')) {
-      const prefix = text.slice(3).toLowerCase();
+    if (!context.explicit && (!word || word.from === word.to)) {
+      return null;
+    }
+    const text = word?.text ?? '';
+
+    // Context C: Cursor chain after db.<coll>.find(...).
+    const enclosing = findEnclosingMongoCall(slice);
+    if (enclosing && !enclosing.inOpenCall && enclosing.chainPrefix !== null) {
+      const from = context.pos - enclosing.chainPrefix.length;
+      return { from, options: chainMethods };
+    }
+
+    // Context B: db.<collection>.<methodPrefix>
+    const collMethodMatch = slice.match(/(?:db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([A-Za-z_]\w*)))\.(\w*)$/);
+    if (collMethodMatch) {
+      const prefix = collMethodMatch[3] ?? '';
+      return { from: context.pos - prefix.length, options: collMethods };
+    }
+
+    // Context A: db.<collectionPrefix> or db.getCollection("<prefix>
+    const dbCollMatch = slice.match(/\bdb\.(\w*)$/);
+    const getCollMatch = slice.match(/\bdb\.getCollection\(\s*["']([^"']*)$/);
+    if (dbCollMatch || getCollMatch) {
+      const rawPrefix = (dbCollMatch ? dbCollMatch[1] : getCollMatch?.[1]) ?? '';
+      const prefix = rawPrefix.toLowerCase();
+      const options: Completion[] = [];
       for (const g of groupsRef.current) {
         const name = g.templateName || g.key.replace(/^@/, '');
-        if (!prefix || name.toLowerCase().startsWith(prefix)) {
-          options.push({ label: name, type: 'class', detail: t('query.cmCollection'), boost: 10 });
+        if (!prefix || name.toLowerCase().includes(prefix)) {
+          const badgeSuffix = g.badges?.length ? ` [${g.badges.join(' ')}]` : '';
+          options.push({
+            label: name,
+            type: 'class',
+            detail: `${t('query.cmCollection')}${badgeSuffix}`,
+            boost: name.toLowerCase().startsWith(prefix) ? 10 : 6,
+          });
         }
       }
-      return { from: word.from + 3, options };
+      return { from: context.pos - rawPrefix.length, options };
     }
-    const dot = text.lastIndexOf('.');
-    if (dot >= 0) {
-      const mFrom = word.from + dot + 1;
-      return { from: mFrom, options: methods.filter((m) => !m.label.startsWith('$')) };
+
+    // Context D: Inside db.<coll>.<method>(...) -> sampled fields + contextual $ operators + BSON ctors
+    if (enclosing && enclosing.inOpenCall && enclosing.collection) {
+      const tokenMatch = context.matchBefore(/[\w.$]*/);
+      const tokenText = tokenMatch?.text ?? '';
+      const from = tokenMatch ? tokenMatch.from : context.pos;
+
+      if (tokenText.startsWith('$')) {
+        if (enclosing.method === 'aggregate') {
+          return { from, options: pipelineOps };
+        }
+        if ((enclosing.method === 'updateOne' || enclosing.method === 'updateMany' || enclosing.method === 'findOneAndUpdate') && enclosing.argIndex >= 1) {
+          return { from, options: updateOps };
+        }
+        return { from, options: queryOps };
+      }
+
+      const grp = groupsRef.current.find(
+        (g) => (g.templateName || g.key.replace(/^@/, '')) === enclosing.collection || g.key === enclosing.collection
+      );
+      let cols: ColumnInfo[] = grp?.columns ?? [];
+      if (grp && cols.length === 0 && ensureColumnsRef.current) {
+        cols = await ensureColumnsRef.current(grp.key).catch(() => []);
+      }
+
+      const fieldOpts: Completion[] = cols.map((c, idx) => ({
+        label: c.name,
+        type: 'property',
+        detail: c.type || 'BSON',
+        boost: 10 - Math.min(idx, 10) * 0.1,
+      }));
+      if (!fieldOpts.some((f) => f.label === '_id')) {
+        fieldOpts.unshift({ label: '_id', type: 'property', detail: 'ObjectId', boost: 10 });
+      }
+      const fallbackOps =
+        enclosing.method === 'aggregate'
+          ? pipelineOps
+          : (enclosing.method === 'updateOne' || enclosing.method === 'updateMany') && enclosing.argIndex >= 1
+            ? updateOps
+            : queryOps;
+
+      return { from, options: [...fieldOpts, ...bsonCtors, ...fallbackOps.slice(0, 8)] };
     }
-    return { from: word.from, options: methods };
+
+    const tokenFrom = word ? word.from : context.pos;
+    if (text.startsWith('$')) {
+      return { from: tokenFrom, options: [...pipelineOps, ...updateOps] };
+    }
+    return {
+      from: tokenFrom,
+      options: [
+        { label: 'db', type: 'variable', detail: 'MongoDB database handle', boost: 10 },
+        ...bsonCtors,
+        ...collMethods,
+      ],
+    };
   };
 }
 
@@ -662,7 +923,7 @@ function languageFor(
       dialectFacet.of(dialect),
       new LanguageSupport(js.language, [
         js.language.data.of({
-          autocomplete: mongoCompletionSource(groupsRef),
+          autocomplete: mongoCompletionSource(groupsRef, ensureColumnsRef),
         }),
       ]),
     ];

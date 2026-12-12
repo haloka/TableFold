@@ -552,12 +552,28 @@ func execOneCommand(
 		}
 		return nil, append(msgs, makeMsg("ok", i18n.T(ctx, "mongoql.drop_db_ok", cmd.DB), &line)), nil
 
-	case "createCollection", "runCommand", "adminCommand":
+	case "renameCollection":
 		runDoc := append(bson.D(nil), cmd.Command...)
 		if maxTimeMS > 0 && !hasKey(runDoc, "maxTimeMS") {
 			runDoc = append(runDoc, bson.E{Key: "maxTimeMS", Value: maxTimeMS})
 		}
-		if comment != "" && !hasKey(runDoc, "comment") {
+		var res bson.Raw
+		if err := drv.Client().Database("admin").RunCommand(ctx, runDoc).Decode(&res); err != nil {
+			return nil, msgs, err
+		}
+		rs, err := buildMongoResultSet(drv.Profile().ID, cmd, stmtIdx, []bson.Raw{res}, false, t0)
+		return rs, append(msgs, makeMsg("ok", i18n.T(ctx, "mongoql.cmd_ok", cmd.Op), &line)), err
+
+	case "createCollection", "createView", "runCommand", "adminCommand":
+		runDoc := append(bson.D(nil), cmd.Command...)
+		if maxTimeMS > 0 && !hasKey(runDoc, "maxTimeMS") {
+			runDoc = append(runDoc, bson.E{Key: "maxTimeMS", Value: maxTimeMS})
+		}
+		firstCmdKey := ""
+		if len(runDoc) > 0 {
+			firstCmdKey = runDoc[0].Key
+		}
+		if comment != "" && !hasKey(runDoc, "comment") && firstCmdKey != "validate" && firstCmdKey != "compact" && firstCmdKey != "create" {
 			runDoc = append(runDoc, bson.E{Key: "comment", Value: comment})
 		}
 		var res bson.Raw
@@ -971,7 +987,8 @@ func ExecutePlanStatement(ctx context.Context, drv *driver.MongoDriver, dbName, 
 	if strings.TrimSpace(dbName) == "" {
 		dbName = "test"
 	}
-	cmds, err := ParseScriptWithLocale(dbName, stmt, i18n.FromContext(ctx))
+	loc := i18n.FromContext(ctx)
+	cmds, err := ParseScriptWithLocale(dbName, stmt, loc)
 	if err != nil {
 		return err
 	}
@@ -979,10 +996,10 @@ func ExecutePlanStatement(ctx context.Context, drv *driver.MongoDriver, dbName, 
 		return nil
 	}
 	for idx, cmd := range cmds {
-		if verr := ValidateCommand(cmd, drv.Profile()); verr != nil {
+		if verr := ValidatePlanCommandWithLocale(cmd, drv.Profile(), loc); verr != nil {
 			return verr
 		}
-		if _, _, eerr := execOneCommand(ctx, drv, options.Database(), cmd, idx, 200, "tf:plan", 30000); eerr != nil {
+		if _, _, eerr := execOneCommand(ctx, drv, options.Database(), cmd, idx, 200, "tf:plan", 0); eerr != nil {
 			return eerr
 		}
 	}

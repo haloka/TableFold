@@ -37,9 +37,14 @@ type TableGroup struct {
 	Count         int           `json:"count"`
 	SampleTables  []string      `json:"sampleTables,omitempty"`
 	Route         *RouteSpec    `json:"route,omitempty"`
-	Columns       []GroupColumn `json:"columns,omitempty"`
-	NoPK          bool          `json:"noPK,omitempty"`
-	EstimatedRows int64         `json:"estimatedRows,omitempty"`
+	Columns         []GroupColumn `json:"columns,omitempty"`
+	NoPK            bool          `json:"noPK,omitempty"`
+	EstimatedRows   int64         `json:"estimatedRows,omitempty"`
+	Badges          []string      `json:"badges,omitempty"`
+	CollectionType  string        `json:"collectionType,omitempty"`
+	HasValidator    bool          `json:"hasValidator,omitempty"`
+	ValidationLevel string        `json:"validationLevel,omitempty"`
+	IndexCount      int           `json:"indexCount,omitempty"`
 }
 
 // TableClassification maps a single physical table to its logical group.

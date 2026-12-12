@@ -248,4 +248,12 @@ export const results = {
   pendingEditPill: 'Edit {count}',
   rowMarkedDeleteTitle: 'Marked for deletion (click "-" or press Delete to unmark)',
   rowNumMultiSelectHint: 'Click to select row · Ctrl+Click multi-select · Shift+Click range',
+  mongoInsertDocBtn: 'Insert Doc',
+  mongoCloneDocBtn: 'Clone',
+  mongoReplaceDocBtn: 'Replace Doc',
+  mongoStageDeleteBtn: 'Stage Delete ({count})',
+  mongoUnstageDeleteBtn: 'Unstage Delete',
+  mongoMutationBarTitle: 'MongoDB {op}: {path}',
+  mongoDeletePendingTitle: 'Staged MongoDB Deletes ({count} doc(s))',
+  mongoNoIdGuardWarn: 'Result set lacks _id field; cannot generate row-targeted update/delete statements',
 } as const;

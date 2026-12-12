@@ -387,7 +387,9 @@ const docIcon = (d: Doc): IconName =>
                   ? 'download'
                   : d.kind === 'audit'
                     ? 'shield'
-                    : 'route';
+                    : d.kind === 'mongo-watch'
+                      ? 'radio'
+                      : 'route';
 const isDirty = (d: Doc, dirtyDocIds?: ReadonlySet<string>) =>
   (d.kind === 'query' && d.sql !== d.savedSql) || Boolean(dirtyDocIds?.has(d.id));
 

@@ -3,6 +3,7 @@ import { useI18n } from '../i18n';
 import { Icon } from './Icon';
 
 export interface MongoNodeEdit {
+  op?: 'set' | 'addField' | 'unset' | 'push';
   docIndex: number;
   docIdEjson: string;
   pathSegments: string[];
@@ -136,17 +137,24 @@ interface TreeNodeRowProps {
   depth: number;
   readOnly?: boolean;
   onEditField?: (edit: MongoNodeEdit) => void;
+  onCopy?: (text: string, what: string) => void;
 }
 
-function TreeNodeRow({ docIndex, docIdEjson, fieldKey, pathSegments, value, depth, readOnly, onEditField }: TreeNodeRowProps) {
+function TreeNodeRow({ docIndex, docIdEjson, fieldKey, pathSegments, value, depth, readOnly, onEditField, onCopy }: TreeNodeRowProps) {
   const { t } = useI18n();
   const decoded = decodeEjsonNode(value);
   const [expanded, setExpanded] = useState(depth < 2);
   const [editing, setEditing] = useState(false);
+  const [addingChild, setAddingChild] = useState<'addField' | 'push' | null>(null);
+  const [childKey, setChildKey] = useState('');
+  const [childType, setChildType] = useState('String');
+  const [childDraft, setChildDraft] = useState('');
   const [draft, setDraft] = useState('');
   const [targetType, setTargetType] = useState(decoded.typeLabel);
 
-  const canEdit = Boolean(onEditField && !readOnly && docIdEjson && !decoded.isContainer && !(pathSegments.length === 1 && fieldKey === '_id'));
+  const isRootId = pathSegments.length === 1 && fieldKey === '_id';
+  const canMutate = Boolean(onEditField && !readOnly && docIdEjson && !isRootId);
+  const canEdit = canMutate && !decoded.isContainer;
 
   const startEdit = () => {
     if (!canEdit) return;
@@ -160,6 +168,7 @@ function TreeNodeRow({ docIndex, docIdEjson, fieldKey, pathSegments, value, dept
     }
     setDraft(init);
     setTargetType(decoded.typeLabel === 'Null' ? 'String' : decoded.typeLabel);
+    setAddingChild(null);
     setEditing(true);
   };
 
@@ -167,12 +176,53 @@ function TreeNodeRow({ docIndex, docIdEjson, fieldKey, pathSegments, value, dept
     setEditing(false);
     if (!onEditField) return;
     onEditField({
+      op: 'set',
       docIndex,
       docIdEjson,
       pathSegments,
       oldValueEjson: JSON.stringify(value),
       oldMissing: false,
       newValueEjson: buildNewEjsonValue(draft, targetType),
+    });
+  };
+
+  const triggerUnset = () => {
+    if (!canMutate || !onEditField) return;
+    onEditField({
+      op: 'unset',
+      docIndex,
+      docIdEjson,
+      pathSegments,
+      oldValueEjson: JSON.stringify(value),
+      oldMissing: false,
+      newValueEjson: 'null',
+    });
+  };
+
+  const startAddChild = (mode: 'addField' | 'push') => {
+    if (!canMutate) return;
+    setEditing(false);
+    setExpanded(true);
+    setChildKey('');
+    setChildDraft('');
+    setChildType('String');
+    setAddingChild(mode);
+  };
+
+  const commitAddChild = () => {
+    if (!onEditField || !addingChild) return;
+    if (addingChild === 'addField' && !childKey.trim()) return;
+    const segs = addingChild === 'addField' ? [...pathSegments, childKey.trim()] : pathSegments;
+    const mode = addingChild;
+    setAddingChild(null);
+    onEditField({
+      op: mode,
+      docIndex,
+      docIdEjson,
+      pathSegments: segs,
+      oldValueEjson: 'null',
+      oldMissing: true,
+      newValueEjson: buildNewEjsonValue(childDraft, childType),
     });
   };
 
@@ -232,19 +282,110 @@ function TreeNodeRow({ docIndex, docIdEjson, fieldKey, pathSegments, value, dept
             <span className="mono" style={{ color: decoded.typeLabel === 'Null' ? 'var(--dim)' : 'var(--muted)', fontStyle: decoded.typeLabel === 'Null' ? 'italic' : undefined, overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {decoded.display}
             </span>
-            {canEdit && (
-              <button
-                type="button"
-                className="icon-btn sm mongo-tree-edit-btn"
-                title={t('mongo.editFieldTitle')}
-                onClick={startEdit}
-              >
-                <Icon name="pencil" size={11} />
-              </button>
-            )}
+            <span className="mongo-tree-actions" style={{ marginLeft: 'auto', display: 'inline-flex', gap: 3, alignItems: 'center' }} onDoubleClick={(e) => e.stopPropagation()}>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn sm mongo-tree-edit-btn"
+                  style={{ height: 18, padding: '0 5px', fontSize: 10 }}
+                  title={t('mongo.editFieldTitle')}
+                  onClick={startEdit}
+                >
+                  $set
+                </button>
+              )}
+              {canMutate && decoded.typeLabel === 'Object' && (
+                <button
+                  type="button"
+                  className="btn sm mongo-tree-edit-btn"
+                  style={{ height: 18, padding: '0 5px', fontSize: 10, color: 'var(--ok)' }}
+                  onClick={() => startAddChild('addField')}
+                >
+                  {t('mongo.addFieldBtn')}
+                </button>
+              )}
+              {canMutate && decoded.typeLabel === 'Array' && (
+                <button
+                  type="button"
+                  className="btn sm mongo-tree-edit-btn"
+                  style={{ height: 18, padding: '0 5px', fontSize: 10, color: 'var(--ok)' }}
+                  onClick={() => startAddChild('push')}
+                >
+                  {t('mongo.pushItemBtn')}
+                </button>
+              )}
+              {canMutate && (
+                <button
+                  type="button"
+                  className="btn sm mongo-tree-edit-btn"
+                  style={{ height: 18, padding: '0 5px', fontSize: 10, color: 'var(--danger)' }}
+                  title={t('mongo.unsetFieldTitle')}
+                  onClick={triggerUnset}
+                >
+                  {t('mongo.unsetFieldBtn')}
+                </button>
+              )}
+              {onCopy && (
+                <button
+                  type="button"
+                  className="btn sm mongo-tree-edit-btn"
+                  style={{ height: 18, padding: '0 5px', fontSize: 10 }}
+                  onClick={() => onCopy(pathSegments.join('.'), t('mongo.copiedPathToast'))}
+                >
+                  {t('mongo.copyPathBtn')}
+                </button>
+              )}
+            </span>
           </>
         )}
       </div>
+      {addingChild && (
+        <div
+          className="mongo-tree-row"
+          style={{ paddingLeft: (depth + 1) * 16 + 22, gap: 4, display: 'flex', alignItems: 'center' }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {addingChild === 'addField' && (
+            <input
+              autoFocus
+              className="field mono"
+              style={{ height: 22, fontSize: 11.5, padding: '1px 6px', width: 120 }}
+              placeholder={t('mongo.addFieldKeyPlaceholder')}
+              value={childKey}
+              onChange={(e) => setChildKey(e.target.value)}
+            />
+          )}
+          <select className="select" style={{ fontSize: 11, padding: '1px 4px', height: 22 }} value={childType} onChange={(e) => setChildType(e.target.value)}>
+            <option value="String">String</option>
+            <option value="Int32">Int32</option>
+            <option value="Int64">Int64</option>
+            <option value="Decimal128">Decimal128</option>
+            <option value="Double">Double</option>
+            <option value="Boolean">Boolean</option>
+            <option value="Date">Date</option>
+            <option value="ObjectId">ObjectId</option>
+            <option value="Null">Null</option>
+          </select>
+          <input
+            autoFocus={addingChild === 'push'}
+            className="field mono"
+            style={{ height: 22, fontSize: 11.5, padding: '1px 6px', flex: 1, minWidth: 100 }}
+            placeholder={t('mongo.addFieldValPlaceholder')}
+            value={childDraft}
+            onChange={(e) => setChildDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitAddChild();
+              if (e.key === 'Escape') setAddingChild(null);
+            }}
+          />
+          <button type="button" className="btn sm primary" onClick={commitAddChild}>
+            {t('mongo.generateSet')}
+          </button>
+          <button type="button" className="btn sm ghost" onClick={() => setAddingChild(null)}>
+            {t('mongo.cancel')}
+          </button>
+        </div>
+      )}
       {decoded.isContainer && expanded && decoded.children && (
         <div>
           {decoded.children.map((ch) => (
@@ -258,6 +399,7 @@ function TreeNodeRow({ docIndex, docIdEjson, fieldKey, pathSegments, value, dept
               depth={depth + 1}
               readOnly={readOnly}
               onEditField={onEditField}
+              onCopy={onCopy}
             />
           ))}
         </div>
@@ -269,6 +411,10 @@ function TreeNodeRow({ docIndex, docIdEjson, fieldKey, pathSegments, value, dept
 export function MongoBsonTree({ docsEjson, readOnly, onEditField, onCopy }: MongoBsonTreeProps) {
   const { t, locale } = useI18n();
   const [expandedDocs, setExpandedDocs] = useState<Record<number, boolean>>({ 0: true, 1: true, 2: true });
+  const [addingRootDocIdx, setAddingRootDocIdx] = useState<number | null>(null);
+  const [rootKey, setRootKey] = useState('');
+  const [rootType, setRootType] = useState('String');
+  const [rootVal, setRootVal] = useState('');
 
   if (!docsEjson.length) {
     return <div className="empty-state">{t('mongo.noBsonDocs')}</div>;
@@ -311,17 +457,104 @@ export function MongoBsonTree({ docsEjson, readOnly, onEditField, onCopy }: Mong
               <span className="muted" style={{ fontSize: 11 }}>
                 {t('mongo.fieldCount', { count: keys.length.toLocaleString(locale) })}
               </span>
-              {onCopy && (
+            {onEditField && !readOnly && idEjson && (
+              <button
+                type="button"
+                className="btn sm"
+                style={{ marginLeft: 'auto' }}
+                onClick={() => {
+                  setExpandedDocs((prev) => ({ ...prev, [idx]: true }));
+                  setRootKey('');
+                  setRootType('String');
+                  setRootVal('');
+                  setAddingRootDocIdx(idx);
+                }}
+              >
+                {t('mongo.addFieldBtn')}
+              </button>
+            )}
+            {onCopy && (
+              <button
+                type="button"
+                className="btn sm ghost"
+                style={{ marginLeft: onEditField && !readOnly && idEjson ? 4 : 'auto' }}
+                onClick={() => onCopy(raw, t('mongo.copiedCanonicalEjson'))}
+              >
+                {t('mongo.copyEjson')}
+              </button>
+            )}
+            </div>
+            {addingRootDocIdx === idx && onEditField && idEjson && (
+              <div
+                className="mongo-tree-row"
+                style={{ marginTop: 6, paddingLeft: 18, gap: 4, display: 'flex', alignItems: 'center' }}
+              >
+                <input
+                  autoFocus
+                  className="field mono"
+                  style={{ height: 22, fontSize: 11.5, padding: '1px 6px', width: 130 }}
+                  placeholder={t('mongo.addFieldKeyPlaceholder')}
+                  value={rootKey}
+                  onChange={(e) => setRootKey(e.target.value)}
+                />
+                <select className="select" style={{ fontSize: 11, padding: '1px 4px', height: 22 }} value={rootType} onChange={(e) => setRootType(e.target.value)}>
+                  <option value="String">String</option>
+                  <option value="Int32">Int32</option>
+                  <option value="Int64">Int64</option>
+                  <option value="Decimal128">Decimal128</option>
+                  <option value="Double">Double</option>
+                  <option value="Boolean">Boolean</option>
+                  <option value="Date">Date</option>
+                  <option value="ObjectId">ObjectId</option>
+                  <option value="Null">Null</option>
+                </select>
+                <input
+                  className="field mono"
+                  style={{ height: 22, fontSize: 11.5, padding: '1px 6px', flex: 1, minWidth: 100 }}
+                  placeholder={t('mongo.addFieldValPlaceholder')}
+                  value={rootVal}
+                  onChange={(e) => setRootVal(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && rootKey.trim()) {
+                      setAddingRootDocIdx(null);
+                      onEditField({
+                        op: 'addField',
+                        docIndex: idx,
+                        docIdEjson: idEjson,
+                        pathSegments: [rootKey.trim()],
+                        oldValueEjson: 'null',
+                        oldMissing: true,
+                        newValueEjson: buildNewEjsonValue(rootVal, rootType),
+                      });
+                    }
+                    if (e.key === 'Escape') setAddingRootDocIdx(null);
+                  }}
+                />
                 <button
                   type="button"
-                  className="btn sm ghost"
-                  style={{ marginLeft: 'auto' }}
-                  onClick={() => onCopy(raw, t('mongo.copiedCanonicalEjson'))}
+                  className="btn sm primary"
+                  disabled={!rootKey.trim()}
+                  onClick={() => {
+                    if (!rootKey.trim()) return;
+                    setAddingRootDocIdx(null);
+                    onEditField({
+                      op: 'addField',
+                      docIndex: idx,
+                      docIdEjson: idEjson,
+                      pathSegments: [rootKey.trim()],
+                      oldValueEjson: 'null',
+                      oldMissing: true,
+                      newValueEjson: buildNewEjsonValue(rootVal, rootType),
+                    });
+                  }}
                 >
-                  {t('mongo.copyEjson')}
+                  {t('mongo.generateSet')}
                 </button>
-              )}
-            </div>
+                <button type="button" className="btn sm ghost" onClick={() => setAddingRootDocIdx(null)}>
+                  {t('mongo.cancel')}
+                </button>
+              </div>
+            )}
             {isOpen && (
               <div style={{ marginTop: 4 }}>
                 {keys.map((k) => (
@@ -335,6 +568,7 @@ export function MongoBsonTree({ docsEjson, readOnly, onEditField, onCopy }: Mong
                     depth={0}
                     readOnly={readOnly}
                     onEditField={onEditField}
+                    onCopy={onCopy}
                   />
                 ))}
               </div>

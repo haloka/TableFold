@@ -62,6 +62,11 @@ export interface GroupInfo {
   dataBytes: number;
   indexBytes: number;
   noPK?: boolean;
+  badges?: string[];
+  collectionType?: string;
+  hasValidator?: boolean;
+  validationLevel?: string;
+  indexCount?: number;
 }
 
 export const CONNECTIONS: ConnectionInfo[] = [

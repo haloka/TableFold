@@ -11,6 +11,7 @@ import (
 
 	"github.com/haloka/TableFold/internal/driver"
 	"github.com/haloka/TableFold/internal/executor"
+	"github.com/haloka/TableFold/internal/i18n"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -309,5 +310,114 @@ func TestStreamMongoDocSource_EJSONAndPolymorphicCSV(t *testing.T) {
 	}
 	if !strings.Contains(csvLines[2], "z") {
 		t.Fatalf("expected extraField value z in row 2, got %q", csvLines[2])
+	}
+}
+
+func TestGenerateMongoMutation_AllOps(t *testing.T) {
+	docID := `{"$oid":"675a10f2a1b2c3d4e5f60001"}`
+
+	// unset with dotted field -> $unsetField
+	unsetUnsafe, err := GenerateMongoMutation(GenerateMongoMutationRequest{
+		Op:           "unset",
+		Collection:   "orders",
+		DocIDEJSON:   docID,
+		PathSegments: []string{"meta.v1"},
+		GuardOld:     true,
+		Locale:       i18n.LocaleEN,
+	})
+	if err != nil || !unsetUnsafe.UsedSetField || !strings.Contains(unsetUnsafe.Statement, "$unsetField") {
+		t.Fatalf("expected $unsetField pipeline for dotted unset, got %+v err=%v", unsetUnsafe, err)
+	}
+
+	// push
+	pushRes, err := GenerateMongoMutation(GenerateMongoMutationRequest{
+		Op:            "push",
+		Collection:    "orders",
+		DocIDEJSON:    docID,
+		PathSegments:  []string{"tags"},
+		NewValueEJSON: `"vip"`,
+		GuardOld:      false,
+		Locale:        i18n.LocaleEN,
+	})
+	if err != nil || !strings.Contains(pushRes.Statement, "$push") {
+		t.Fatalf("expected $push statement, got %+v err=%v", pushRes, err)
+	}
+
+	// insertOne & replaceOne
+	insRes, err := GenerateMongoMutation(GenerateMongoMutationRequest{
+		Op:            "insertOne",
+		Collection:    "orders",
+		DocumentEJSON: `{"status":"PAID"}`,
+		Locale:        i18n.LocaleEN,
+	})
+	if err != nil || !strings.Contains(insRes.Statement, "insertOne") {
+		t.Fatalf("expected insertOne statement, got %+v err=%v", insRes, err)
+	}
+
+	repRes, err := GenerateMongoMutation(GenerateMongoMutationRequest{
+		Op:            "replaceOne",
+		Collection:    "orders",
+		DocIDEJSON:    docID,
+		DocumentEJSON: `{"_id":{"$oid":"675a10f2a1b2c3d4e5f60001"},"status":"SHIPPED"}`,
+		Locale:        i18n.LocaleEN,
+	})
+	if err != nil || !strings.Contains(repRes.Statement, "replaceOne") {
+		t.Fatalf("expected replaceOne statement, got %+v err=%v", repRes, err)
+	}
+
+	// batch deleteMany
+	delRes, err := GenerateMongoMutation(GenerateMongoMutationRequest{
+		Op:          "deleteMany",
+		Collection:  "orders",
+		DocIDsEJSON: []string{docID, `{"$oid":"675a10f2a1b2c3d4e5f60002"}`},
+		Locale:      i18n.LocaleEN,
+	})
+	if err != nil || !strings.Contains(delRes.Statement, "deleteMany") || !strings.Contains(delRes.Statement, "$in") {
+		t.Fatalf("expected batch deleteMany $in statement, got %+v err=%v", delRes, err)
+	}
+}
+
+func TestParseCollectionAdminCommandsAndPlanGuard(t *testing.T) {
+	script := `
+db.orders.renameCollection("orders_archive", true);
+db.orders.validate({ full: true });
+db.orders.compact();
+db.createView("v_paid", "orders", [{ $match: { status: "PAID" } }]);
+db.orders.deleteMany({});
+`
+	cmds, err := ParseScriptWithLocale("shop_mongo", script, i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("ParseScriptWithLocale failed: %v", err)
+	}
+	if len(cmds) != 5 {
+		t.Fatalf("expected 5 parsed commands, got %d", len(cmds))
+	}
+	wantOps := []string{"renameCollection", "runCommand", "runCommand", "createView", "deleteMany"}
+	for i, op := range wantOps {
+		if cmds[i].Op != op {
+			t.Fatalf("cmd[%d] op=%q want %q", i, cmds[i].Op, op)
+		}
+	}
+	if len(cmds[1].Command) == 0 || cmds[1].Command[0].Key != "validate" {
+		t.Fatalf("expected validate command payload in cmd[1], got %+v", cmds[1].Command)
+	}
+	if len(cmds[2].Command) == 0 || cmds[2].Command[0].Key != "compact" {
+		t.Fatalf("expected compact command payload in cmd[2], got %+v", cmds[2].Command)
+	}
+
+	// validate must pass ReadOnly check
+	if err := ValidateCommandWithLocale(cmds[1], driver.ConnectionProfile{Dialect: driver.DialectMongoDB, ReadOnly: true}, i18n.LocaleEN); err != nil {
+		t.Fatalf("expected validate to be allowed in ReadOnly: %v", err)
+	}
+
+	// interactive PROD deleteMany({}) is blocked, whereas confirmed ChangePlan allows it when not ReadOnly
+	if err := ValidateCommandWithLocale(cmds[4], driver.ConnectionProfile{Dialect: driver.DialectMongoDB, Env: driver.EnvProd}, i18n.LocaleEN); err == nil {
+		t.Fatalf("expected empty-filter deleteMany to be blocked in interactive PROD ValidateCommandWithLocale")
+	}
+	if err := ValidatePlanCommandWithLocale(cmds[4], driver.ConnectionProfile{Dialect: driver.DialectMongoDB, Env: driver.EnvProd}, i18n.LocaleEN); err != nil {
+		t.Fatalf("expected ChangePlan ValidatePlanCommandWithLocale to allow empty-filter deleteMany: %v", err)
+	}
+	if err := ValidatePlanCommandWithLocale(cmds[4], driver.ConnectionProfile{Dialect: driver.DialectMongoDB, ReadOnly: true}, i18n.LocaleEN); err == nil {
+		t.Fatalf("expected ReadOnly profile to still block deleteMany in ChangePlan")
 	}
 }

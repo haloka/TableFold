@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/haloka/TableFold/internal/driver"
 	"github.com/haloka/TableFold/internal/i18n"
@@ -45,11 +46,24 @@ type LockWaitInfo struct {
 	LockType    string  `json:"lockType"`
 }
 
+// MongoLiveMetrics carries best-effort real-time WiredTiger & ticket metrics collected alongside $currentOp.
+type MongoLiveMetrics struct {
+	ActiveOps         int     `json:"activeOps"`
+	DirtyPct          float64 `json:"dirtyPct"`
+	CacheUsedPct      float64 `json:"cacheUsedPct"`
+	ReadTicketsAvail  int64   `json:"readTicketsAvail"`
+	ReadTicketsTotal  int64   `json:"readTicketsTotal"`
+	WriteTicketsAvail int64   `json:"writeTicketsAvail"`
+	WriteTicketsTotal int64   `json:"writeTicketsTotal"`
+	TicketSource      string  `json:"ticketSource,omitempty"`
+}
+
 // Snapshot bundles live sessions and lock waits for MonitorView.
 type Snapshot struct {
-	Sessions []SessionInfo  `json:"sessions"`
-	Locks    []LockWaitInfo `json:"locks"`
-	Warnings []string       `json:"warnings,omitempty"`
+	Sessions     []SessionInfo     `json:"sessions"`
+	Locks        []LockWaitInfo    `json:"locks"`
+	Warnings     []string          `json:"warnings,omitempty"`
+	MongoMetrics *MongoLiveMetrics `json:"mongoMetrics,omitempty"`
 }
 
 // Collect inspects live sessions, long transactions, and lock blocking chains read-only.
@@ -323,6 +337,53 @@ func collectMongoCurrentOp(ctx context.Context, drv driver.DBDriver) (*Snapshot,
 			return nil, fmt.Errorf("%s: %w", i18n.T(ctx, "monitor.mongo_currentop_failed"), err)
 		}
 	}
+
+	metrics := &MongoLiveMetrics{ActiveOps: len(snap.Sessions)}
+	ssCtx, ssCancel := context.WithTimeout(ctx, 2*time.Second)
+	var ss bson.Raw
+	if err := md.Client().Database("admin").RunCommand(ssCtx, bson.D{{Key: "serverStatus", Value: 1}}).Decode(&ss); err == nil {
+		if wtRV, err := ss.LookupErr("wiredTiger"); err == nil && wtRV.Type == bson.TypeEmbeddedDocument {
+			wtDoc := wtRV.Document()
+			if cacheRV, err := wtDoc.LookupErr("cache"); err == nil && cacheRV.Type == bson.TypeEmbeddedDocument {
+				cDoc := cacheRV.Document()
+				maxBytes, _ := cDoc.Lookup("maximum bytes configured").AsFloat64OK()
+				usedBytes, _ := cDoc.Lookup("bytes currently in the cache").AsFloat64OK()
+				dirtyBytes, _ := cDoc.Lookup("tracked dirty bytes in the cache").AsFloat64OK()
+				if maxBytes > 0 {
+					metrics.DirtyPct = (dirtyBytes / maxBytes) * 100
+					metrics.CacheUsedPct = (usedBytes / maxBytes) * 100
+				}
+			}
+			if ctRV, err := wtDoc.LookupErr("concurrentTransactions"); err == nil && ctRV.Type == bson.TypeEmbeddedDocument {
+				ctDoc := ctRV.Document()
+				if rRV, err := ctDoc.LookupErr("read"); err == nil && rRV.Type == bson.TypeEmbeddedDocument {
+					metrics.ReadTicketsAvail, _ = rRV.Document().Lookup("available").AsInt64OK()
+					metrics.ReadTicketsTotal, _ = rRV.Document().Lookup("totalTickets").AsInt64OK()
+				}
+				if wRV, err := ctDoc.LookupErr("write"); err == nil && wRV.Type == bson.TypeEmbeddedDocument {
+					metrics.WriteTicketsAvail, _ = wRV.Document().Lookup("available").AsInt64OK()
+					metrics.WriteTicketsTotal, _ = wRV.Document().Lookup("totalTickets").AsInt64OK()
+				}
+				metrics.TicketSource = "wiredTiger.concurrentTransactions"
+			}
+		}
+		if qRV, err := ss.LookupErr("queues"); err == nil && qRV.Type == bson.TypeEmbeddedDocument {
+			if exRV, err := qRV.Document().LookupErr("execution"); err == nil && exRV.Type == bson.TypeEmbeddedDocument {
+				exDoc := exRV.Document()
+				if rRV, err := exDoc.LookupErr("read"); err == nil && rRV.Type == bson.TypeEmbeddedDocument {
+					metrics.ReadTicketsAvail, _ = rRV.Document().Lookup("available").AsInt64OK()
+					metrics.ReadTicketsTotal, _ = rRV.Document().Lookup("totalTickets").AsInt64OK()
+				}
+				if wRV, err := exDoc.LookupErr("write"); err == nil && wRV.Type == bson.TypeEmbeddedDocument {
+					metrics.WriteTicketsAvail, _ = wRV.Document().Lookup("available").AsInt64OK()
+					metrics.WriteTicketsTotal, _ = wRV.Document().Lookup("totalTickets").AsInt64OK()
+				}
+				metrics.TicketSource = "queues.execution"
+			}
+		}
+	}
+	ssCancel()
+	snap.MongoMetrics = metrics
 	return snap, nil
 }
 

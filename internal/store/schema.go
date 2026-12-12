@@ -198,6 +198,14 @@ CREATE TABLE IF NOT EXISTS shard_audit_runs (
 	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS pinned_collections (
+	connection_id TEXT NOT NULL,
+	db_name TEXT NOT NULL,
+	collection_name TEXT NOT NULL,
+	pinned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (connection_id, db_name, collection_name)
+);
+
 CREATE INDEX IF NOT EXISTS idx_shard_audit_runs_lookup
 	ON shard_audit_runs (connection_id, schema_name, group_key, created_at DESC);
 

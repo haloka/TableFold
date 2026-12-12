@@ -99,6 +99,8 @@ export const app = {
   resizerSidebarAria: 'Resize sidebar width',
   mqlScriptMode: 'MQL Script Mode',
   pipelineStudioMode: 'Pipeline Studio',
+  driverCodeMode: 'Code',
+  tabTitleMongoWatch: 'Watch · {coll}',
   readPrefLabel: 'ReadPref',
   readPrefFollowConn: 'Follow connection default',
   maxTimeMsLabel: 'maxTimeMS',

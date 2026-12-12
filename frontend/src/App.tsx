@@ -24,6 +24,10 @@ import { TransferView } from './components/TransferView';
 import { AuditLogView } from './components/AuditLogView';
 import { ServerOverviewView } from './components/ServerOverviewView';
 import { MongoPipelineStudio } from './components/MongoPipelineStudio';
+import { MongoFilterBar } from './components/MongoFilterBar';
+import { MongoCodeGenView } from './components/MongoCodeGenView';
+import { MongoWatchView } from './components/MongoWatchView';
+import { MongoCollectionActionModal, MongoCreateIndexModal, MongoDocModal } from './components/MongoModals';
 import { JobCenter } from './components/JobCenter';
 import { CreateRedisKeyModal, type RedisMutationAction } from './components/RedisWorkbench';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -297,6 +301,11 @@ function backendGroupToInfo(g: TableGroup): GroupInfo {
     dataBytes: 0,
     indexBytes: 0,
     noPK: g.noPK,
+    badges: g.badges,
+    collectionType: g.collectionType,
+    hasValidator: g.hasValidator,
+    validationLevel: g.validationLevel,
+    indexCount: g.indexCount,
   };
 }
 
@@ -375,7 +384,27 @@ export default function App() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [savedRulePacks, setSavedRulePacks] = useState<SavedRulePackInfo[]>([]);
-  const [mongoUiByDoc, setMongoUiByDoc] = useState<Record<string, { mode: 'mql' | 'pipeline'; readPref: string; maxTimeMs: number }>>({});
+  const [mongoUiByDoc, setMongoUiByDoc] = useState<Record<string, { mode: 'mql' | 'pipeline' | 'code'; readPref: string; maxTimeMs: number; filterBarCollapsed?: boolean }>>({});
+  const [mongoDocModal, setMongoDocModal] = useState<{
+    connId: string;
+    db: string;
+    collection: string;
+    mode: 'insertOne' | 'replaceOne';
+    selectedDocEjson?: string;
+    group?: GroupInfo;
+  } | null>(null);
+  const [mongoCreateIdxModal, setMongoCreateIdxModal] = useState<{
+    connId: string;
+    db: string;
+    collection: string;
+    fields?: string[];
+  } | null>(null);
+  const [mongoCollActionModal, setMongoCollActionModal] = useState<{
+    connId: string;
+    db: string;
+    collection: string;
+    action: 'rename' | 'duplicate' | 'createView' | 'validate' | 'compact' | 'clear' | 'drop';
+  } | null>(null);
   const [dirtyRuleDocs, setDirtyRuleDocs] = useState<Set<string>>(() => new Set());
   const dirtyRuleDocsRef = useRef(dirtyRuleDocs);
   dirtyRuleDocsRef.current = dirtyRuleDocs;
@@ -481,7 +510,7 @@ export default function App() {
   );
 
   const patchMongoUi = useCallback(
-    (docId: string, c: ConnectionInfo, patch: Partial<{ mode: 'mql' | 'pipeline'; readPref: string; maxTimeMs: number }>) => {
+    (docId: string, c: ConnectionInfo, patch: Partial<{ mode: 'mql' | 'pipeline' | 'code'; readPref: string; maxTimeMs: number; filterBarCollapsed?: boolean }>) => {
       setMongoUiByDoc((prev) => {
         const cur = prev[docId] ?? { mode: 'mql' as const, readPref: '', maxTimeMs: c.readOnly ? 10000 : 30000 };
         return { ...prev, [docId]: { ...cur, ...patch } };
@@ -593,6 +622,11 @@ export default function App() {
           indexes: g.indexes.length > 0 ? g.indexes : old.indexes,
           noPK: g.columns.length > 0 ? g.noPK : old.noPK,
           estimatedRows: g.estimatedRows > 0 ? g.estimatedRows : old.estimatedRows,
+          badges: g.badges ?? old.badges,
+          collectionType: g.collectionType ?? old.collectionType,
+          hasValidator: g.hasValidator ?? old.hasValidator,
+          validationLevel: g.validationLevel ?? old.validationLevel,
+          indexCount: g.indexCount ?? old.indexCount,
         };
       });
       return { ...prev, [key]: merged };
@@ -1286,6 +1320,7 @@ export default function App() {
       if (kind === 'designer') return t('app.toolTitleDesigner', { target: table || connName });
       if (kind === 'transfer') return t('app.toolTitleTransfer', { conn: connName });
       if (kind === 'audit') return t('app.toolTitleAudit');
+      if (kind === 'mongo-watch') return t('app.tabTitleMongoWatch', { coll: table || connName });
       if (kind === 'inspector') {
         return inspectTarget ? t('app.toolTitleInspectTarget', { target: inspectTarget.name }) : t('app.toolTitleInspector', { conn: connName });
       }
@@ -1766,7 +1801,7 @@ export default function App() {
     }
   };
 
-  const openSelect = (tRef: TableRef) => {
+  const openSelect = (tRef: TableRef, opts?: { skipAutoExec?: boolean }) => {
     addRecent(tRef.group, tRef.physical);
     const c = connById(tRef.connId);
     if (c.dialect === 'redis' && (tRef.physical || tRef.group.kind === 'single')) {
@@ -1774,9 +1809,58 @@ export default function App() {
       return;
     }
     const id = openDoc({ title: tRef.physical ?? tRef.group.key.replace(/^@/, ''), connId: tRef.connId, db: tRef.db, sql: selectTemplate(tRef.group, tRef.physical, c.dialect) });
-    if (c.dialect === 'redis') {
+    if (c.dialect === 'redis' || (c.dialect === 'mongodb' && !opts?.skipAutoExec)) {
       setAutoRun(id);
     }
+  };
+
+  const openMongoPipeline = (tRef: TableRef) => {
+    const coll = tRef.physical ?? (tRef.group.templateName || tRef.group.key.replace(/^@/, ''));
+    const accessor = /^[A-Za-z_]\w*$/.test(coll) ? `db.${coll}` : `db.getCollection(${JSON.stringify(coll)})`;
+    const mql = `${accessor}.aggregate([\n  { $match: {} },\n  { $limit: 50 }\n])`;
+    const c = connById(tRef.connId);
+    const id = openDoc({ title: `Aggregate · ${coll}`, connId: tRef.connId, db: tRef.db, sql: mql });
+    patchMongoUi(id, c, { mode: 'pipeline' });
+  };
+
+  const openMongoWatch = (connId: string, targetDb: string, collection: string) => {
+    const existing = docsRef.current.find(
+      (d) => d.kind === 'mongo-watch' && d.connId === connId && d.db === targetDb && d.watchTarget?.collection === collection
+    );
+    if (existing) {
+      setActiveId(existing.id);
+      return;
+    }
+    openDoc({
+      kind: 'mongo-watch',
+      title: t('app.tabTitleMongoWatch', { coll: collection }),
+      connId,
+      db: targetDb,
+      watchTarget: { db: targetDb, collection },
+    });
+  };
+
+  const openMonitorNs = (connId: string, targetDb: string, collection: string) => {
+    const ns = targetDb ? `${targetDb}.${collection}` : collection;
+    const c = connById(connId);
+    const existing = docsRef.current.find((d) => d.kind === 'monitor' && d.connId === connId);
+    if (existing) {
+      patchDoc(existing.id, (d) => ({
+        ...d,
+        db: targetDb || d.db,
+        monitorTarget: { ns, requestSeq: Date.now() },
+      }));
+      setActiveId(existing.id);
+      return;
+    }
+    const title = toolDocTitle('monitor', c.name) ?? c.name;
+    openDoc({
+      kind: 'monitor',
+      title,
+      connId,
+      db: targetDb,
+      monitorTarget: { ns, requestSeq: Date.now() },
+    });
   };
 
   const openRedisKey = (connId: string, targetDb: string, keyName: string, fromScanGrid = false) => {
@@ -1936,6 +2020,7 @@ export default function App() {
                       estimatedRows: det.estimatedRows,
                       columns: cols,
                       indexes: det.indexes.map((ix) => ({ name: ix.name, columns: ix.columns, unique: ix.unique })),
+                      indexCount: det.indexes.length,
                     }
                   : g
               ),
@@ -2682,25 +2767,110 @@ export default function App() {
 
   const runMongoSnippet = (mql: string) => {
     if (!isQuery || run.running) return;
+    const d = doc;
     const stmt: Statement = { text: mql, from: 0, to: mql.length, index: 0 };
-    const blocked = preflight([stmt], { conn, db: doc.db, limit: docLimit, lineOf: () => 1 });
+    const blocked = preflight([stmt], { conn, db: d.db, limit: docLimit, lineOf: () => 1 });
     if (blocked) {
-      patchRun(doc.id, (r) => ({ ...r, running: false, outcome: blocked, view: { kind: 'messages' }, pending: {}, pendingDeletes: {}, pendingUndo: {} }));
+      patchRun(d.id, (r) => ({ ...r, running: false, outcome: blocked, view: { kind: 'messages' }, pending: {}, pendingDeletes: {}, pendingUndo: {} }));
       return;
     }
+
+    const execWrite = async () => {
+      const curRun = runs[d.id];
+      const activeRs =
+        curRun?.view.kind === 'result'
+          ? curRun.outcome?.resultSets[curRun.view.index] ?? curRun.outcome?.resultSets[0]
+          : curRun?.outcome?.resultSets[0];
+      const refreshSql = (activeRs?.baseSql?.trim() || editorRef.current?.getText()?.trim() || d.sql.trim());
+      const canAutoRefresh = Boolean(
+        activeRs &&
+          /\.(?:find|findOne|aggregate)\s*\(/.test(refreshSql) &&
+          !/\.(?:insertOne|insertMany|updateOne|updateMany|replaceOne|deleteOne|deleteMany|drop|renameCollection|compact)\s*\(/.test(refreshSql) &&
+          !/["']\$(?:out|merge)["']|\$(?:out|merge)\s*:/.test(refreshSql)
+      );
+
+      if (!canAutoRefresh) {
+        await execute(d, [stmt], mql);
+        return;
+      }
+
+      const ctrl = new AbortController();
+      const runId = `mwrite-${Date.now().toString(36)}`;
+      aborts.current.set(d.id, { ctrl, runId });
+      patchRun(d.id, (r) => ({ ...r, running: true, runId }));
+      try {
+        let writeOut: ExecOutcome;
+        if (demoMode) {
+          writeOut = await demoExecuteStatements([stmt], ctxFor(d, ctrl.signal, mql));
+        } else {
+          const mui = getMongoUi(d, connById(d.connId));
+          writeOut = await mongoRunBackend({
+            runId,
+            tabId: d.id,
+            connId: d.connId,
+            db: d.db,
+            script: mql,
+            limit: d.limit ?? 200,
+            readPref: mui.readPref || undefined,
+            maxTimeMs: mui.maxTimeMs,
+          });
+        }
+        const errMsg = writeOut.messages.find((m) => m.level === 'error');
+        const warnMsg = writeOut.messages.find((m) => m.level === 'warn');
+        const lastMsg = writeOut.messages[writeOut.messages.length - 1];
+        if (errMsg) {
+          patchRun(d.id, (r) => ({
+            ...r,
+            running: false,
+            outcome: {
+              ...(r.outcome ?? { resultSets: [], durationMs: 0, rowsTotal: 0, messages: [] }),
+              messages: [...(r.outcome?.messages ?? []), ...writeOut.messages],
+            },
+            view: { kind: 'messages' },
+          }));
+          notify(errMsg.text);
+          return;
+        }
+        if (lastMsg?.text) {
+          notify(lastMsg.text);
+        }
+        if (warnMsg) {
+          patchRun(d.id, (r) => ({
+            ...r,
+            running: false,
+            outcome: r.outcome
+              ? { ...r.outcome, messages: [...r.outcome.messages, ...writeOut.messages] }
+              : writeOut,
+          }));
+          return;
+        }
+      } catch (e) {
+        patchRun(d.id, (r) => ({ ...r, running: false }));
+        notify(e instanceof Error ? e.message : String(e));
+        return;
+      } finally {
+        aborts.current.delete(d.id);
+      }
+
+      const rStmts = splitStatements(refreshSql, 'mongodb');
+      if (rStmts.length > 0) {
+        await execute(d, rStmts, refreshSql);
+      }
+    };
+
     if (conn.env === 'PROD' && !conn.readOnly) {
       setConfirm({
         conn,
-        db: doc.db,
+        db: d.db,
         title: t('app.confirmProdMqlTitle'),
         statements: [mql],
         locate: t('app.confirmProdMqlLocate'),
         skipped: 0,
-        onConfirm: () => void execute(doc, [stmt], mql),
+        onConfirm: () => void execWrite(),
       });
       return;
     }
-    void execute(doc, [stmt], mql);
+    void execWrite();
   };
 
   const explainMongoCode = async (code: string) => {
@@ -3136,6 +3306,13 @@ export default function App() {
     else if (mod && e.shiftKey && k === 'i') openSchemaDiff();
     else if (mod && e.shiftKey && k === 'o') openOverview();
     else if (mod && e.shiftKey && k === 'm') openSingleton('monitor');
+    else if (mod && e.shiftKey && k === 'a' && conn.dialect === 'mongodb') {
+      if (isQuery) {
+        patchMongoUi(doc.id, conn, { mode: 'pipeline' });
+      } else if (groups[0]) {
+        openMongoPipeline({ connId: doc.connId, db: doc.db, group: groups[0], physical: null });
+      }
+    }
     else return false;
     return true;
   };
@@ -3391,6 +3568,7 @@ export default function App() {
                   driftByDb={driftByDb}
                   redisKeyspace={redisKeyspace}
                   dbSizesByConn={dbSizesByConn}
+                  capabilitiesByConn={capabilitiesByConn}
                   rowHeight={26}
                   reveal={reveal}
                   onUseConnection={(connId, db) => switchDocContext(doc.id, connId, db)}
@@ -3412,6 +3590,24 @@ export default function App() {
                   onCreateContainer={(cid, kind, catalog) => setCreateContainerTarget({ connId: cid, kind, catalog })}
                   onLoadSchema={(cid, db, gk) => void handleLoadSchema(cid, db, gk)}
                   onOpenSelect={openSelect}
+                  onOpenPipeline={openMongoPipeline}
+                  onOpenMongoWatch={openMongoWatch}
+                  onOpenMonitorNs={openMonitorNs}
+                  onMongoInsertDoc={(cid, targetDb, coll) =>
+                    setMongoDocModal({
+                      connId: cid,
+                      db: targetDb,
+                      collection: coll,
+                      mode: 'insertOne',
+                      group: groupsForDb(cid, targetDb).find((g) => (g.templateName || g.key.replace(/^@/, '')) === coll),
+                    })
+                  }
+                  onMongoCreateIndex={(cid, targetDb, coll, fields) =>
+                    setMongoCreateIdxModal({ connId: cid, db: targetDb, collection: coll, fields })
+                  }
+                  onMongoCollectionAction={(cid, targetDb, coll, action) =>
+                    setMongoCollActionModal({ connId: cid, db: targetDb, collection: coll, action })
+                  }
                   onDescribe={describe}
                   onInspectObject={(t, tab) => {
                     const tc = connById(t.connId);
@@ -3667,51 +3863,79 @@ export default function App() {
             {conn.dialect === 'mongodb' && (() => {
               const mui = getMongoUi(doc, conn);
               return (
-                <div className="toolbar" style={{ gap: 10, borderTop: 'none', paddingTop: 4, paddingBottom: 4 }}>
-                  <div style={{ display: 'inline-flex', gap: 4 }}>
-                    <button
-                      type="button"
-                      className={`btn sm ${mui.mode === 'mql' ? 'route' : ''}`}
-                      onClick={() => patchMongoUi(doc.id, conn, { mode: 'mql' })}
-                    >
-                      {t('app.mqlScriptMode')}
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn sm ${mui.mode === 'pipeline' ? 'route' : ''}`}
-                      onClick={() => patchMongoUi(doc.id, conn, { mode: 'pipeline' })}
-                    >
-                      {t('app.pipelineStudioMode')}
-                    </button>
+                <>
+                  <div className="toolbar" style={{ gap: 10, borderTop: 'none', paddingTop: 4, paddingBottom: 4 }}>
+                    <div style={{ display: 'inline-flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className={`btn sm ${mui.mode === 'mql' ? 'route' : ''}`}
+                        onClick={() => patchMongoUi(doc.id, conn, { mode: 'mql' })}
+                      >
+                        {t('app.mqlScriptMode')}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn sm ${mui.mode === 'pipeline' ? 'route' : ''}`}
+                        onClick={() => patchMongoUi(doc.id, conn, { mode: 'pipeline' })}
+                      >
+                        {t('app.pipelineStudioMode')}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn sm ${mui.mode === 'code' ? 'route' : ''}`}
+                        onClick={() => patchMongoUi(doc.id, conn, { mode: 'code' })}
+                      >
+                        {t('app.driverCodeMode')}
+                      </button>
+                    </div>
+                    <label style={{ fontSize: 12 }}>
+                      {t('app.readPrefLabel')}
+                      <select
+                        className="select"
+                        value={mui.readPref}
+                        onChange={(e) => patchMongoUi(doc.id, conn, { readPref: e.target.value })}
+                      >
+                        <option value="">{t('app.readPrefFollowConn')}</option>
+                        <option value="primary">primary</option>
+                        <option value="secondaryPreferred">secondaryPreferred</option>
+                        <option value="secondary">secondary</option>
+                        <option value="nearest">nearest</option>
+                      </select>
+                    </label>
+                    <label style={{ fontSize: 12 }}>
+                      maxTimeMS
+                      <select
+                        className="select"
+                        value={mui.maxTimeMs}
+                        onChange={(e) => patchMongoUi(doc.id, conn, { maxTimeMs: Number(e.target.value) })}
+                      >
+                        <option value={5000}>5,000 ms</option>
+                        <option value={10000}>10,000 ms</option>
+                        <option value={30000}>30,000 ms</option>
+                        <option value={60000}>60,000 ms</option>
+                      </select>
+                    </label>
                   </div>
-                  <label style={{ fontSize: 12 }}>
-                    {t('app.readPrefLabel')}
-                    <select
-                      className="select"
-                      value={mui.readPref}
-                      onChange={(e) => patchMongoUi(doc.id, conn, { readPref: e.target.value })}
-                    >
-                      <option value="">{t('app.readPrefFollowConn')}</option>
-                      <option value="primary">primary</option>
-                      <option value="secondaryPreferred">secondaryPreferred</option>
-                      <option value="secondary">secondary</option>
-                      <option value="nearest">nearest</option>
-                    </select>
-                  </label>
-                  <label style={{ fontSize: 12 }}>
-                    maxTimeMS
-                    <select
-                      className="select"
-                      value={mui.maxTimeMs}
-                      onChange={(e) => patchMongoUi(doc.id, conn, { maxTimeMs: Number(e.target.value) })}
-                    >
-                      <option value={5000}>5,000 ms</option>
-                      <option value={10000}>10,000 ms</option>
-                      <option value={30000}>30,000 ms</option>
-                      <option value={60000}>60,000 ms</option>
-                    </select>
-                  </label>
-                </div>
+                  {mui.mode === 'mql' && (
+                    <MongoFilterBar
+                      sql={editorDoc.sql}
+                      collapsed={mui.filterBarCollapsed}
+                      onToggleCollapse={() =>
+                        patchMongoUi(doc.id, conn, { filterBarCollapsed: !mui.filterBarCollapsed })
+                      }
+                      onApplySql={(next) => {
+                        patchDoc(editorDoc.id, (d) => ({ ...d, sql: next }));
+                        editorRef.current?.replaceAll(next);
+                      }}
+                      onRunSql={(next) => {
+                        patchDoc(editorDoc.id, (d) => ({ ...d, sql: next }));
+                        editorRef.current?.replaceAll(next);
+                        const stmts = splitStatements(next, 'mongodb');
+                        if (stmts.length > 0) void execute({ ...editorDoc, sql: next }, stmts, next);
+                      }}
+                    />
+                  )}
+                </>
               );
             })()}
             {conn.dialect !== 'mongodb' && conn.dialect !== 'redis' && (
@@ -3777,6 +4001,13 @@ export default function App() {
                     patchDoc(editorDoc.id, (d) => ({ ...d, sql: code }));
                     void explainMongoCode(code);
                   }}
+                  onCopy={(text, what) => copyText(text).then(() => notify(what))}
+                />
+              ) : editorConn.dialect === 'mongodb' && getMongoUi(editorDoc, editorConn).mode === 'code' ? (
+                <MongoCodeGenView
+                  db={editorDoc.db}
+                  script={editorDoc.sql}
+                  demoMode={demoMode}
                   onCopy={(text, what) => copyText(text).then(() => notify(what))}
                 />
               ) : (
@@ -3846,6 +4077,45 @@ export default function App() {
                   onOpenHistoryEntry={openHistoryEntryInTab}
                   onInsertSql={insertText}
                   onRunMongoSnippet={conn.dialect === 'mongodb' ? runMongoSnippet : undefined}
+                  onMongoInsertDoc={
+                    conn.dialect === 'mongodb'
+                      ? (coll, initialDocEjson) =>
+                          setMongoDocModal({
+                            connId: doc.connId,
+                            db: doc.db,
+                            collection: coll,
+                            mode: 'insertOne',
+                            selectedDocEjson: initialDocEjson,
+                            group: groups.find((g) => (g.templateName || g.key.replace(/^@/, '')) === coll),
+                          })
+                      : undefined
+                  }
+                  onMongoCloneDoc={
+                    conn.dialect === 'mongodb'
+                      ? (coll, docEjson) =>
+                          setMongoDocModal({
+                            connId: doc.connId,
+                            db: doc.db,
+                            collection: coll,
+                            mode: 'insertOne',
+                            selectedDocEjson: docEjson,
+                            group: groups.find((g) => (g.templateName || g.key.replace(/^@/, '')) === coll),
+                          })
+                      : undefined
+                  }
+                  onMongoReplaceDoc={
+                    conn.dialect === 'mongodb'
+                      ? (coll, docEjson) =>
+                          setMongoDocModal({
+                            connId: doc.connId,
+                            db: doc.db,
+                            collection: coll,
+                            mode: 'replaceOne',
+                            selectedDocEjson: docEjson,
+                            group: groups.find((g) => (g.templateName || g.key.replace(/^@/, '')) === coll),
+                          })
+                      : undefined
+                  }
                   hasRedisScanBack={Boolean(redisScanBackByDoc[doc.id])}
                   onBackToRedisScan={() => backToRedisScan(doc.id)}
                   onOpenRedisKey={(keyName) => openRedisKey(doc.connId, doc.db, keyName, true)}
@@ -4021,11 +4291,27 @@ export default function App() {
               db={doc.db}
               demoMode={demoMode}
               capabilities={capabilitiesByConn[doc.connId]}
+              initialNsFilter={doc.monitorTarget?.ns}
               onCopy={(text, what) => copyText(text).then(() => notify(what))}
               onOpenSql={(sql, title, runNow) => {
                 const id = openDoc({ title, sql, connId: doc.connId, db: doc.db });
                 if (runNow) setAutoRun(id);
               }}
+            />
+          )}
+          {doc.kind === 'mongo-watch' && (
+            <MongoWatchView
+              key={`${doc.id}:${doc.connId}:${doc.db}:${doc.watchTarget?.collection ?? ''}`}
+              conn={conn}
+              db={doc.db}
+              collection={doc.watchTarget?.collection || ''}
+              demoMode={demoMode}
+              capabilities={capabilitiesByConn[doc.connId]}
+              onOpenSql={(sql, title, runNow) => {
+                const id = openDoc({ title, sql, connId: doc.connId, db: doc.db });
+                if (runNow) setAutoRun(id);
+              }}
+              onCopy={(text, what) => copyText(text).then(() => notify(what))}
             />
           )}
           {doc.kind === 'internals' && (
@@ -4231,6 +4517,74 @@ export default function App() {
             );
           }}
           onClose={() => setCreateRedisKeyTarget(null)}
+        />
+      )}
+      {mongoDocModal && (
+        <MongoDocModal
+          conn={connById(mongoDocModal.connId)}
+          db={mongoDocModal.db}
+          collection={mongoDocModal.collection}
+          initialMode={mongoDocModal.mode}
+          selectedDocEjson={mongoDocModal.selectedDocEjson}
+          group={mongoDocModal.group}
+          demoMode={demoMode}
+          onInsertToEditor={(mql) => {
+            if (isQuery && doc.connId === mongoDocModal.connId) {
+              insertText(mql);
+            } else {
+              openDoc({ title: `${mongoDocModal.mode} · ${mongoDocModal.collection}`, connId: mongoDocModal.connId, db: mongoDocModal.db, sql: mql });
+            }
+          }}
+          onExecute={(mql) => {
+            setMongoDocModal(null);
+            if (isQuery && doc.connId === mongoDocModal.connId && doc.db === mongoDocModal.db && !run.running) {
+              runMongoSnippet(mql);
+            } else {
+              const id = openDoc({ title: `${mongoDocModal.mode} · ${mongoDocModal.collection}`, connId: mongoDocModal.connId, db: mongoDocModal.db, sql: mql });
+              setAutoRun(id);
+            }
+          }}
+          onClose={() => setMongoDocModal(null)}
+        />
+      )}
+      {mongoCreateIdxModal && (
+        <MongoCreateIndexModal
+          conn={connById(mongoCreateIdxModal.connId)}
+          db={mongoCreateIdxModal.db}
+          collection={mongoCreateIdxModal.collection}
+          fieldSuggestions={mongoCreateIdxModal.fields}
+          demoMode={demoMode}
+          onOpenInEditor={(mql, title) =>
+            openDoc({ title, connId: mongoCreateIdxModal.connId, db: mongoCreateIdxModal.db, sql: mql })
+          }
+          onJobTrack={trackJob}
+          onApplied={() => {
+            const cid = mongoCreateIdxModal.connId;
+            const tdb = mongoCreateIdxModal.db;
+            setMongoCreateIdxModal(null);
+            if (!demoMode) void syncDbCatalog(cid, tdb, { silentStart: true });
+          }}
+          onClose={() => setMongoCreateIdxModal(null)}
+        />
+      )}
+      {mongoCollActionModal && (
+        <MongoCollectionActionModal
+          conn={connById(mongoCollActionModal.connId)}
+          db={mongoCollActionModal.db}
+          collection={mongoCollActionModal.collection}
+          action={mongoCollActionModal.action}
+          demoMode={demoMode}
+          onOpenInEditor={(mql, title) =>
+            openDoc({ title, connId: mongoCollActionModal.connId, db: mongoCollActionModal.db, sql: mql })
+          }
+          onJobTrack={trackJob}
+          onApplied={() => {
+            const cid = mongoCollActionModal.connId;
+            const tdb = mongoCollActionModal.db;
+            setMongoCollActionModal(null);
+            if (!demoMode) void syncDbCatalog(cid, tdb, { silentStart: true });
+          }}
+          onClose={() => setMongoCollActionModal(null)}
         />
       )}
       {connModalOpen && (

@@ -760,6 +760,374 @@ func PlanMongoIndexActionWithLocale(drv driver.DBDriver, dbName, collName, index
 	}
 }
 
+// MongoCollectionActionParams configures collection-level lifecycle operations in PlanMongoCollectionActionWithLocale.
+type MongoCollectionActionParams struct {
+	TargetName    string `json:"targetName,omitempty"`
+	DropTarget    bool   `json:"dropTarget,omitempty"`
+	PipelineEJSON string `json:"pipelineEjson,omitempty"`
+	FullValidate  bool   `json:"fullValidate,omitempty"`
+}
+
+// PlanMongoCollectionActionWithLocale builds a reviewable ChangePlan for rename, duplicate, createView, validate, compact, clear, or drop.
+func PlanMongoCollectionActionWithLocale(drv driver.DBDriver, dbName, collName, action string, params MongoCollectionActionParams, loc i18n.Locale) (*ChangePlan, error) {
+	if strings.TrimSpace(collName) == "" {
+		return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_coll_missing"))
+	}
+	if dbName == "" {
+		dbName = drv.Profile().Database
+	}
+	if dbName == "" {
+		dbName = "test"
+	}
+	env := drv.Profile().Env
+	collRef := mongoCollShellAccessor(collName)
+	target := strings.TrimSpace(params.TargetName)
+
+	switch strings.TrimSpace(action) {
+	case "rename":
+		if target == "" {
+			return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_coll_missing_target"))
+		}
+		stmt := fmt.Sprintf("%s.renameCollection(%q, %t)", collRef, target, params.DropTarget)
+		rb := fmt.Sprintf("%s.renameCollection(%q, false)", mongoCollShellAccessor(target), collName)
+		title := i18n.TLocale(loc, "dba.mongo_coll_rename_title", collName, target)
+		return &ChangePlan{
+			ConnID:         drv.Profile().ID,
+			Kind:           "mongo_collection",
+			Schema:         dbName,
+			Engine:         driver.DialectMongoDB,
+			Env:            env,
+			Title:          title,
+			TargetObject:   collName,
+			Risk:           RiskHigh,
+			ConfirmMode:    ConfirmModeFor(env, RiskHigh),
+			Steps:          []PlanStep{{Index: 1, Title: title, Statement: stmt, Lock: LockMetadata}},
+			CombinedScript: stmt,
+			RollbackScript: rb,
+		}, nil
+
+	case "duplicate":
+		if target == "" {
+			target = collName + "_copy"
+		}
+		stmt := fmt.Sprintf("%s.aggregate([{ $match: {} }, { $out: %q }])", collRef, target)
+		rb := fmt.Sprintf("%s.drop()", mongoCollShellAccessor(target))
+		title := i18n.TLocale(loc, "dba.mongo_coll_duplicate_title", collName, target)
+		return &ChangePlan{
+			ConnID:         drv.Profile().ID,
+			Kind:           "mongo_collection",
+			Schema:         dbName,
+			Engine:         driver.DialectMongoDB,
+			Env:            env,
+			Title:          title,
+			TargetObject:   collName,
+			Risk:           RiskHigh,
+			ConfirmMode:    ConfirmModeFor(env, RiskHigh),
+			Warnings:       []string{i18n.TLocale(loc, "dba.mongo_coll_duplicate_warn", target)},
+			Steps:          []PlanStep{{Index: 1, Title: title, Statement: stmt, Lock: LockNone}},
+			CombinedScript: stmt,
+			RollbackScript: rb,
+		}, nil
+
+	case "createView":
+		if target == "" {
+			target = collName + "_view"
+		}
+		pipe := strings.TrimSpace(params.PipelineEJSON)
+		if pipe == "" {
+			pipe = "[]"
+		}
+		var pipeWrapper bson.D
+		if err := bson.UnmarshalExtJSON([]byte(`{"p":`+pipe+`}`), false, &pipeWrapper); err != nil {
+			return nil, fmt.Errorf("%s: %w", i18n.TLocale(loc, "dba.mongo_coll_bad_pipeline"), err)
+		}
+		if len(pipeWrapper) != 1 || pipeWrapper[0].Key != "p" {
+			return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_coll_bad_pipeline"))
+		}
+		stagesArr, ok := pipeWrapper[0].Value.(bson.A)
+		if !ok {
+			return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_coll_bad_pipeline"))
+		}
+		cleanStages := make([]string, 0, len(stagesArr))
+		for _, item := range stagesArr {
+			stDoc, ok := item.(bson.D)
+			if !ok {
+				return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_coll_bad_pipeline"))
+			}
+			compactSt, merr := bson.MarshalExtJSON(stDoc, false, false)
+			if merr != nil {
+				return nil, fmt.Errorf("%s: %w", i18n.TLocale(loc, "dba.mongo_coll_bad_pipeline"), merr)
+			}
+			cleanStages = append(cleanStages, string(compactSt))
+		}
+		safePipe := "[" + strings.Join(cleanStages, ", ") + "]"
+		stmt := fmt.Sprintf("db.createView(%q, %q, %s)", target, collName, safePipe)
+		rb := fmt.Sprintf("%s.drop()", mongoCollShellAccessor(target))
+		title := i18n.TLocale(loc, "dba.mongo_coll_view_title", target, collName)
+		return &ChangePlan{
+			ConnID:         drv.Profile().ID,
+			Kind:           "mongo_collection",
+			Schema:         dbName,
+			Engine:         driver.DialectMongoDB,
+			Env:            env,
+			Title:          title,
+			TargetObject:   target,
+			Risk:           RiskLow,
+			ConfirmMode:    ConfirmModeFor(env, RiskLow),
+			Steps:          []PlanStep{{Index: 1, Title: title, Statement: stmt, Lock: LockMetadata}},
+			CombinedScript: stmt,
+			RollbackScript: rb,
+		}, nil
+
+	case "validate":
+		stmt := fmt.Sprintf("%s.validate({ full: %t })", collRef, params.FullValidate)
+		title := i18n.TLocale(loc, "dba.mongo_coll_validate_title", collName)
+		return &ChangePlan{
+			ConnID:         drv.Profile().ID,
+			Kind:           "mongo_collection",
+			Schema:         dbName,
+			Engine:         driver.DialectMongoDB,
+			Env:            env,
+			Title:          title,
+			TargetObject:   collName,
+			Risk:           RiskRead,
+			ConfirmMode:    ConfirmModeFor(env, RiskRead),
+			Warnings:       []string{i18n.TLocale(loc, "dba.mongo_coll_validate_warn")},
+			Steps:          []PlanStep{{Index: 1, Title: title, Statement: stmt, Lock: LockMetadata}},
+			CombinedScript: stmt,
+		}, nil
+
+	case "compact":
+		stmt := fmt.Sprintf("%s.compact()", collRef)
+		title := i18n.TLocale(loc, "dba.mongo_coll_compact_title", collName)
+		return &ChangePlan{
+			ConnID:         drv.Profile().ID,
+			Kind:           "mongo_collection",
+			Schema:         dbName,
+			Engine:         driver.DialectMongoDB,
+			Env:            env,
+			Title:          title,
+			TargetObject:   collName,
+			Risk:           RiskHigh,
+			ConfirmMode:    ConfirmModeFor(env, RiskHigh),
+			Warnings:       []string{i18n.TLocale(loc, "dba.mongo_coll_compact_warn")},
+			Steps:          []PlanStep{{Index: 1, Title: title, Statement: stmt, Lock: LockMetadata}},
+			CombinedScript: stmt,
+		}, nil
+
+	case "clear":
+		stmt := fmt.Sprintf("%s.deleteMany({})", collRef)
+		title := i18n.TLocale(loc, "dba.mongo_coll_clear_title", collName)
+		return &ChangePlan{
+			ConnID:         drv.Profile().ID,
+			Kind:           "mongo_collection",
+			Schema:         dbName,
+			Engine:         driver.DialectMongoDB,
+			Env:            env,
+			Title:          title,
+			TargetObject:   collName,
+			Risk:           RiskDestructive,
+			ConfirmMode:    ConfirmModeFor(env, RiskDestructive),
+			Warnings:       []string{i18n.TLocale(loc, "dba.mongo_coll_clear_warn")},
+			Steps:          []PlanStep{{Index: 1, Title: title, Statement: stmt, Lock: LockNone}},
+			CombinedScript: stmt,
+		}, nil
+
+	case "drop":
+		stmt := fmt.Sprintf("%s.drop()", collRef)
+		title := i18n.TLocale(loc, "dba.mongo_coll_drop_title", collName)
+		return &ChangePlan{
+			ConnID:         drv.Profile().ID,
+			Kind:           "mongo_collection",
+			Schema:         dbName,
+			Engine:         driver.DialectMongoDB,
+			Env:            env,
+			Title:          title,
+			TargetObject:   collName,
+			Risk:           RiskDestructive,
+			ConfirmMode:    ConfirmModeFor(env, RiskDestructive),
+			Warnings:       []string{i18n.TLocale(loc, "dba.mongo_coll_drop_warn")},
+			Steps:          []PlanStep{{Index: 1, Title: title, Statement: stmt, Lock: LockMetadata}},
+			CombinedScript: stmt,
+		}, nil
+
+	default:
+		return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_coll_unknown_action", action))
+	}
+}
+
+// MongoCreateIndexKey specifies one ordered key in a compound/single MongoDB index.
+type MongoCreateIndexKey struct {
+	Field     string `json:"field"`
+	Direction any    `json:"direction"` // 1, -1, "text", "hashed", "2dsphere"
+}
+
+// MongoCreateIndexSpec captures options for the Visual Create Index Wizard.
+type MongoCreateIndexSpec struct {
+	Keys               []MongoCreateIndexKey `json:"keys"`
+	Name               string                `json:"name,omitempty"`
+	Unique             bool                  `json:"unique,omitempty"`
+	Sparse             bool                  `json:"sparse,omitempty"`
+	Hidden             bool                  `json:"hidden,omitempty"`
+	ExpireAfterSeconds *int64                `json:"expireAfterSeconds,omitempty"`
+	PartialFilterEJSON string                `json:"partialFilterEjson,omitempty"`
+	CollationLocale    string                `json:"collationLocale,omitempty"`
+	CollationStrength  int                   `json:"collationStrength,omitempty"`
+}
+
+// PlanMongoCreateIndexWithLocale builds a reviewable ChangePlan for creating a MongoDB index.
+func PlanMongoCreateIndexWithLocale(drv driver.DBDriver, dbName, collName string, spec MongoCreateIndexSpec, loc i18n.Locale) (*ChangePlan, error) {
+	if strings.TrimSpace(collName) == "" {
+		return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_coll_missing"))
+	}
+	if len(spec.Keys) == 0 {
+		return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_create_idx_no_keys"))
+	}
+	if dbName == "" {
+		dbName = drv.Profile().Database
+	}
+	if dbName == "" {
+		dbName = "test"
+	}
+
+	var keyPairs []string
+	var autoNameParts []string
+	for _, k := range spec.Keys {
+		fld := strings.TrimSpace(k.Field)
+		if fld == "" {
+			return nil, fmt.Errorf("%s", i18n.TLocale(loc, "dba.mongo_create_idx_empty_field"))
+		}
+		dirLit := formatIndexDirectionLiteral(k.Direction)
+		keyPairs = append(keyPairs, fmt.Sprintf("%q: %s", fld, dirLit))
+		autoNameParts = append(autoNameParts, fmt.Sprintf("%s_%v", fld, strings.Trim(dirLit, `"`)))
+	}
+
+	idxName := strings.TrimSpace(spec.Name)
+	if idxName == "" {
+		idxName = "idx_" + strings.Join(autoNameParts, "_")
+	}
+
+	var optPairs []string
+	optPairs = append(optPairs, fmt.Sprintf("name: %q", idxName))
+	if spec.Unique {
+		optPairs = append(optPairs, "unique: true")
+	}
+	if spec.Sparse {
+		optPairs = append(optPairs, "sparse: true")
+	}
+	if spec.Hidden {
+		optPairs = append(optPairs, "hidden: true")
+	}
+	var warnings []string
+	if spec.ExpireAfterSeconds != nil && *spec.ExpireAfterSeconds >= 0 {
+		optPairs = append(optPairs, fmt.Sprintf("expireAfterSeconds: %d", *spec.ExpireAfterSeconds))
+		if len(spec.Keys) != 1 {
+			warnings = append(warnings, i18n.TLocale(loc, "dba.mongo_create_idx_ttl_warn"))
+		}
+	}
+	if pfe := strings.TrimSpace(spec.PartialFilterEJSON); pfe != "" && pfe != "{}" {
+		var pfeDoc bson.D
+		if err := bson.UnmarshalExtJSON([]byte(pfe), false, &pfeDoc); err != nil {
+			return nil, fmt.Errorf("%s: %w", i18n.TLocale(loc, "dba.mongo_create_idx_bad_partial"), err)
+		}
+		if shellPartial, _, err := driver.EJSONValueToShellLiteral([]byte(pfe)); err == nil {
+			optPairs = append(optPairs, "partialFilterExpression: "+shellPartial)
+		} else {
+			optPairs = append(optPairs, "partialFilterExpression: "+pfe)
+		}
+	}
+	if cl := strings.TrimSpace(spec.CollationLocale); cl != "" {
+		strength := spec.CollationStrength
+		if strength <= 0 {
+			strength = 3
+		}
+		optPairs = append(optPairs, fmt.Sprintf("collation: { locale: %q, strength: %d }", cl, strength))
+	}
+
+	collRef := mongoCollShellAccessor(collName)
+	stmt := fmt.Sprintf("%s.createIndex({ %s }, { %s })", collRef, strings.Join(keyPairs, ", "), strings.Join(optPairs, ", "))
+	rb := fmt.Sprintf("%s.dropIndex(%q)", collRef, idxName)
+	env := drv.Profile().Env
+	if env == driver.EnvProd {
+		warnings = append(warnings, i18n.TLocale(loc, "dba.mongo_create_idx_prod_warn"))
+	}
+	title := i18n.TLocale(loc, "dba.mongo_create_idx_title", collName, idxName)
+
+	return &ChangePlan{
+		ConnID:         drv.Profile().ID,
+		Kind:           "mongo_create_index",
+		Schema:         dbName,
+		Engine:         driver.DialectMongoDB,
+		Env:            env,
+		Title:          title,
+		TargetObject:   collName + "." + idxName,
+		Risk:           RiskHigh,
+		ConfirmMode:    ConfirmModeFor(env, RiskHigh),
+		Warnings:       warnings,
+		Steps:          []PlanStep{{Index: 1, Title: title, Statement: stmt, Lock: LockNone}},
+		CombinedScript: stmt,
+		RollbackScript: rb,
+	}, nil
+}
+
+func formatIndexDirectionLiteral(dir any) string {
+	switch v := dir.(type) {
+	case string:
+		s := strings.TrimSpace(v)
+		switch s {
+		case "1", "-1":
+			return s
+		case "asc":
+			return "1"
+		case "desc":
+			return "-1"
+		case "text", "hashed", "2dsphere", "2d":
+			return fmt.Sprintf("%q", s)
+		default:
+			if n, err := strconv.Atoi(s); err == nil {
+				if n < 0 {
+					return "-1"
+				}
+				return "1"
+			}
+			return "1"
+		}
+	case float64:
+		if v < 0 {
+			return "-1"
+		}
+		return "1"
+	case int:
+		if v < 0 {
+			return "-1"
+		}
+		return "1"
+	case int32:
+		if v < 0 {
+			return "-1"
+		}
+		return "1"
+	case int64:
+		if v < 0 {
+			return "-1"
+		}
+		return "1"
+	default:
+		return "1"
+	}
+}
+
+func mongoCollShellAccessor(coll string) string {
+	for i, r := range coll {
+		isAlpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_'
+		isDigit := r >= '0' && r <= '9'
+		if !(isAlpha || (i > 0 && isDigit)) {
+			return fmt.Sprintf("db.getCollection(%q)", coll)
+		}
+	}
+	return "db." + coll
+}
+
 // ---------- Schema Polymorphic Profiler & $jsonSchema Validator ----------
 
 // SchemaTypeShare represents one BSON type occurrence share at a field path.
@@ -1277,6 +1645,138 @@ func PrecheckMongoValidator(ctx context.Context, drv *driver.MongoDriver, dbName
 		NonCompliantCount: cnt,
 		SampleFindMQL:     sampleMQL,
 		DurationMs:        time.Since(t0).Milliseconds(),
+	}, nil
+}
+
+// DocValidatorCheckResult reports whether a single candidate EJSON document passes the collection's validator.
+type DocValidatorCheckResult struct {
+	Valid           bool   `json:"valid"`
+	HasValidator    bool   `json:"hasValidator"`
+	ValidationLevel string `json:"validationLevel,omitempty"`
+	Message         string `json:"message"`
+}
+
+// CheckMongoDocValidator checks a candidate document against the collection's configured validator in MongoDB.
+func CheckMongoDocValidator(ctx context.Context, drv *driver.MongoDriver, dbName, collName, docEJSON string) (DocValidatorCheckResult, error) {
+	if dbName == "" {
+		dbName = drv.Profile().Database
+	}
+	if dbName == "" {
+		dbName = "test"
+	}
+	var candDoc bson.D
+	if err := bson.UnmarshalExtJSON([]byte(strings.TrimSpace(docEJSON)), false, &candDoc); err != nil {
+		return DocValidatorCheckResult{
+			Valid:   false,
+			Message: err.Error(),
+		}, nil
+	}
+
+	chkCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+
+	var validatorDoc bson.D
+	var hasValidator bool
+	var valLevel string
+
+	cur, err := drv.Client().Database(dbName).ListCollections(chkCtx, bson.D{{Key: "name", Value: collName}})
+	if err == nil {
+		defer cur.Close(chkCtx)
+		if cur.Next(chkCtx) {
+			if optsRV, oerr := cur.Current.LookupErr("options"); oerr == nil && optsRV.Type == bson.TypeEmbeddedDocument {
+				oDoc := optsRV.Document()
+				if vlRV, verr := oDoc.LookupErr("validationLevel"); verr == nil && vlRV.Type == bson.TypeString {
+					valLevel = vlRV.StringValue()
+				}
+				if vRV, verr := oDoc.LookupErr("validator"); verr == nil && vRV.Type == bson.TypeEmbeddedDocument {
+					if uerr := bson.Unmarshal(vRV.Document(), &validatorDoc); uerr == nil && len(validatorDoc) > 0 {
+						hasValidator = true
+					}
+				}
+			}
+		}
+	}
+
+	if !hasValidator || strings.EqualFold(valLevel, "off") {
+		return DocValidatorCheckResult{
+			Valid:           true,
+			HasValidator:    false,
+			ValidationLevel: valLevel,
+			Message:         i18n.T(ctx, "dba.mongo_doc_val_none"),
+		}, nil
+	}
+
+	// Evaluate validator server-side via $documents + $match (MongoDB 5.1+ read-only pipeline).
+	aggCmd := bson.D{
+		{Key: "aggregate", Value: 1},
+		{Key: "pipeline", Value: bson.A{
+			bson.D{{Key: "$documents", Value: bson.A{candDoc}}},
+			bson.D{{Key: "$match", Value: validatorDoc}},
+		}},
+		{Key: "cursor", Value: bson.D{}},
+	}
+	var aggRes bson.Raw
+	if aerr := drv.Client().Database(dbName).RunCommand(chkCtx, aggCmd).Decode(&aggRes); aerr == nil {
+		if cursorRV, cerr := aggRes.LookupErr("cursor"); cerr == nil && cursorRV.Type == bson.TypeEmbeddedDocument {
+			if batchRV, berr := cursorRV.Document().LookupErr("firstBatch"); berr == nil && batchRV.Type == bson.TypeArray {
+				vals, _ := batchRV.Array().Values()
+				if len(vals) > 0 {
+					return DocValidatorCheckResult{
+						Valid:           true,
+						HasValidator:    true,
+						ValidationLevel: valLevel,
+						Message:         i18n.T(ctx, "dba.mongo_doc_val_pass"),
+					}, nil
+				}
+				return DocValidatorCheckResult{
+					Valid:           false,
+					HasValidator:    true,
+					ValidationLevel: valLevel,
+					Message:         i18n.T(ctx, "dba.mongo_doc_val_fail"),
+				}, nil
+			}
+		}
+	}
+
+	// Fallback for MongoDB < 5.1: check top-level $jsonSchema.required fields locally.
+	for _, el := range validatorDoc {
+		if el.Key != "$jsonSchema" {
+			continue
+		}
+		if schemaDoc, ok := el.Value.(bson.D); ok {
+			present := make(map[string]bool, len(candDoc))
+			for _, f := range candDoc {
+				present[f.Key] = true
+			}
+			for _, sel := range schemaDoc {
+				if sel.Key != "required" {
+					continue
+				}
+				if reqArr, ok := sel.Value.(bson.A); ok {
+					var missing []string
+					for _, rv := range reqArr {
+						if k, ok := rv.(string); ok && !present[k] {
+							missing = append(missing, k)
+						}
+					}
+					if len(missing) > 0 {
+						return DocValidatorCheckResult{
+							Valid:           false,
+							HasValidator:    true,
+							ValidationLevel: valLevel,
+							Message:         i18n.T(ctx, "dba.mongo_doc_val_missing_req", strings.Join(missing, ", ")),
+						}, nil
+					}
+				}
+			}
+		}
+	}
+
+	return DocValidatorCheckResult{
+		Valid:           true,
+		HasValidator:    true,
+		ValidationLevel: valLevel,
+		Message:         i18n.T(ctx, "dba.mongo_doc_val_fallback_ok"),
 	}, nil
 }
 

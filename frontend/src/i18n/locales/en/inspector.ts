@@ -256,4 +256,5 @@ export const inspector = {
   redisPersistBtn: 'Open PERSIST',
   redisExpireBtn: 'Open EXPIRE',
   redisUnlinkBtn: 'Open UNLINK',
+  mongoCreateIndexBtn: 'Create Index',
 } as const;

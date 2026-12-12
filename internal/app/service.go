@@ -195,6 +195,10 @@ type TableFoldService struct {
 	jobs              *jobs.Manager
 	plans             *dba.PlanRegistry
 	topSQL            *monitor.TopSQLTracker
+	mongoWatch        *dba.MongoWatchManager
+	mongoCollMetaMu   sync.RWMutex
+	mongoCollMeta     map[string]map[string]driver.CatalogNode
+	mongoCollFetching map[string]bool
 	auditMu           sync.Mutex
 	auditReadOnly     bool
 	localeMu          sync.RWMutex
@@ -277,6 +281,9 @@ func NewTableFoldService(mode, version string) (*TableFoldService, error) {
 		jobs:              jobs.NewManager(),
 		plans:             dba.NewPlanRegistry(),
 		topSQL:            monitor.NewTopSQLTracker(),
+		mongoWatch:        dba.NewMongoWatchManager(),
+		mongoCollMeta:     map[string]map[string]driver.CatalogNode{},
+		mongoCollFetching: map[string]bool{},
 		defaultLocale:     defaultLocale,
 		osLocale:          osLocale,
 		backups:           map[string]string{},
@@ -293,6 +300,9 @@ func NewTableFoldService(mode, version string) (*TableFoldService, error) {
 
 // Close releases all open database connections and closes SQLite cleanly.
 func (s *TableFoldService) Close() {
+	if s.mongoWatch != nil {
+		s.mongoWatch.CloseAll()
+	}
 	if s.drivers != nil {
 		s.drivers.CloseAll()
 	}
@@ -598,6 +608,9 @@ func (s *TableFoldService) SyncCatalogCtx(ctx context.Context, connID, schema st
 	}
 	fp, _ := drv.CatalogFingerprint(ctx, storeScope)
 	_ = s.store.SaveCatalogMeta(ctx, connID, storeScope, int64(len(entries)), fp.Fingerprint)
+	if md, ok := drv.(*driver.MongoDriver); ok {
+		s.refreshMongoCollMeta(ctx, connID, storeScope, md)
+	}
 	return SyncCatalogResult{
 		TotalTables: len(entries),
 		TotalGroups: len(groupSet),
@@ -865,9 +878,99 @@ func (s *TableFoldService) ListGroupsCtx(ctx context.Context, connID, schema str
 			groups[i].Columns = cols
 			groups[i].NoPK = det.NoPK
 			groups[i].EstimatedRows = det.EstimatedRow
+			groups[i].IndexCount = len(det.Indexes)
+		}
+	}
+	if p, perr := s.store.GetConnection(ctx, connID); perr == nil && p.Dialect == driver.DialectMongoDB {
+		cacheKey := connID + ":" + scope
+		s.mongoCollMetaMu.RLock()
+		byName, hasCache := s.mongoCollMeta[cacheKey]
+		s.mongoCollMetaMu.RUnlock()
+		if !hasCache {
+			s.scheduleMongoCollMetaRefresh(connID, scope)
+		} else if len(byName) > 0 {
+			for i := range groups {
+				node, ok := byName[groups[i].TemplateName]
+				if !ok {
+					node, ok = byName[groups[i].Key]
+				}
+				if !ok {
+					continue
+				}
+				if len(node.Badges) > 0 {
+					groups[i].Badges = append([]string(nil), node.Badges...)
+				}
+				if ct := node.Meta["collectionType"]; ct != "" {
+					groups[i].CollectionType = ct
+				}
+				if node.Meta["hasValidator"] == "true" {
+					groups[i].HasValidator = true
+				}
+				if vl := node.Meta["validationLevel"]; vl != "" {
+					groups[i].ValidationLevel = vl
+				}
+			}
 		}
 	}
 	return groups, nil
+}
+
+func (s *TableFoldService) refreshMongoCollMeta(ctx context.Context, connID, scope string, md *driver.MongoDriver) {
+	if md == nil {
+		return
+	}
+	lcCtx, lcCancel := context.WithTimeout(ctx, 3*time.Second)
+	children, err := md.ListChildren(lcCtx, driver.CatalogPath{Catalog: scope})
+	lcCancel()
+	byName := make(map[string]driver.CatalogNode, len(children))
+	if err == nil {
+		for _, ch := range children {
+			byName[ch.Path.Name] = ch
+			if ch.DisplayName != "" {
+				byName[ch.DisplayName] = ch
+			}
+			if filesName := ch.Meta["files"]; filesName != "" {
+				byName[filesName] = ch
+			}
+			if chunksName := ch.Meta["chunks"]; chunksName != "" {
+				byName[chunksName] = ch
+			}
+		}
+	}
+	s.mongoCollMetaMu.Lock()
+	s.mongoCollMeta[connID+":"+scope] = byName
+	s.mongoCollMetaMu.Unlock()
+}
+
+func (s *TableFoldService) scheduleMongoCollMetaRefresh(connID, scope string) {
+	cacheKey := connID + ":" + scope
+	s.mongoCollMetaMu.Lock()
+	if s.mongoCollFetching[cacheKey] {
+		s.mongoCollMetaMu.Unlock()
+		return
+	}
+	s.mongoCollFetching[cacheKey] = true
+	s.mongoCollMetaMu.Unlock()
+
+	go func() {
+		defer func() {
+			s.mongoCollMetaMu.Lock()
+			delete(s.mongoCollFetching, cacheKey)
+			s.mongoCollMetaMu.Unlock()
+		}()
+		bgCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		drv, err := s.getDriver(bgCtx, connID)
+		if err != nil {
+			s.mongoCollMetaMu.Lock()
+			s.mongoCollMeta[cacheKey] = map[string]driver.CatalogNode{}
+			s.mongoCollMetaMu.Unlock()
+			return
+		}
+		if md, ok := drv.(*driver.MongoDriver); ok {
+			s.refreshMongoCollMeta(bgCtx, connID, scope, md)
+		}
+	}()
 }
 
 func (s *TableFoldService) ListGroupShards(req ListShardsRequest) (ListShardsResult, error) {
@@ -2966,6 +3069,24 @@ func (s *TableFoldService) MongoGenerateSetCtx(ctx context.Context, req mongoql.
 	return mongoql.GenerateSet(req)
 }
 
+func (s *TableFoldService) MongoGenerateMutation(req mongoql.GenerateMongoMutationRequest) (mongoql.GenerateSetResult, error) {
+	return s.MongoGenerateMutationCtx(context.Background(), req)
+}
+
+func (s *TableFoldService) MongoGenerateMutationCtx(ctx context.Context, req mongoql.GenerateMongoMutationRequest) (mongoql.GenerateSetResult, error) {
+	req.Locale = i18n.FromContext(s.localeCtx(ctx))
+	return mongoql.GenerateMongoMutation(req)
+}
+
+func (s *TableFoldService) MongoGenerateCode(db, script, lang string, opts mongoql.CodegenOptions) (*mongoql.CodegenResult, error) {
+	return s.MongoGenerateCodeCtx(context.Background(), db, script, lang, opts)
+}
+
+func (s *TableFoldService) MongoGenerateCodeCtx(ctx context.Context, db, script, lang string, opts mongoql.CodegenOptions) (*mongoql.CodegenResult, error) {
+	loc := i18n.FromContext(s.localeCtx(ctx))
+	return mongoql.GenerateDriverCode(db, script, lang, opts, loc)
+}
+
 // ---------- Redis / Valkey (Phase 10a) ----------
 
 func (s *TableFoldService) RedisRun(req redisql.RunRequest) (executor.ExecOutcome, error) {
@@ -3406,6 +3527,116 @@ func (s *TableFoldService) MongoIndexActionPlanCtx(ctx context.Context, connID, 
 		return nil, err
 	}
 	return s.plans.Register(plan), nil
+}
+
+func (s *TableFoldService) PlanMongoCreateIndex(connID, db, collection string, spec dba.MongoCreateIndexSpec) (*dba.ChangePlan, error) {
+	return s.PlanMongoCreateIndexCtx(context.Background(), connID, db, collection, spec)
+}
+
+func (s *TableFoldService) PlanMongoCreateIndexCtx(ctx context.Context, connID, db, collection string, spec dba.MongoCreateIndexSpec) (*dba.ChangePlan, error) {
+	ctx, cancel := context.WithTimeout(s.localeCtx(ctx), 10*time.Second)
+	defer cancel()
+	drv, err := s.getDriver(ctx, connID)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := dba.PlanMongoCreateIndexWithLocale(drv, db, collection, spec, i18n.FromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return s.plans.Register(plan), nil
+}
+
+func (s *TableFoldService) PlanMongoCollectionAction(connID, db, collection, action string, params dba.MongoCollectionActionParams) (*dba.ChangePlan, error) {
+	return s.PlanMongoCollectionActionCtx(context.Background(), connID, db, collection, action, params)
+}
+
+func (s *TableFoldService) PlanMongoCollectionActionCtx(ctx context.Context, connID, db, collection, action string, params dba.MongoCollectionActionParams) (*dba.ChangePlan, error) {
+	ctx, cancel := context.WithTimeout(s.localeCtx(ctx), 10*time.Second)
+	defer cancel()
+	drv, err := s.getDriver(ctx, connID)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := dba.PlanMongoCollectionActionWithLocale(drv, db, collection, action, params, i18n.FromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return s.plans.Register(plan), nil
+}
+
+func (s *TableFoldService) StartMongoWatch(req dba.MongoWatchRequest) (string, error) {
+	return s.StartMongoWatchCtx(context.Background(), req)
+}
+
+func (s *TableFoldService) StartMongoWatchCtx(ctx context.Context, req dba.MongoWatchRequest) (string, error) {
+	ctx, cancel := context.WithTimeout(s.localeCtx(ctx), 10*time.Second)
+	defer cancel()
+	drv, err := s.getDriver(ctx, req.ConnID)
+	if err != nil {
+		return "", err
+	}
+	md, ok := drv.(*driver.MongoDriver)
+	if !ok {
+		return "", fmt.Errorf("%s", i18n.T(ctx, "dba.mongo_not_driver"))
+	}
+	return s.mongoWatch.Start(ctx, md, req)
+}
+
+func (s *TableFoldService) StopMongoWatch(watchID string) {
+	if s.mongoWatch != nil {
+		s.mongoWatch.Stop(watchID)
+	}
+}
+
+func (s *TableFoldService) PollMongoWatch(watchID string, afterSeq int64) (dba.MongoWatchPollResult, error) {
+	if s.mongoWatch == nil {
+		return dba.MongoWatchPollResult{WatchID: watchID, Status: "stopped", Events: []dba.MongoWatchEvent{}}, nil
+	}
+	return s.mongoWatch.Poll(watchID, afterSeq)
+}
+
+func (s *TableFoldService) SubscribeMongoWatch(watchID string) (<-chan dba.MongoWatchBroadcast, func(), error) {
+	if s.mongoWatch == nil {
+		return nil, nil, fmt.Errorf("watch manager unavailable")
+	}
+	return s.mongoWatch.Subscribe(watchID)
+}
+
+func (s *TableFoldService) ListPinnedCollections(connID, dbName string) ([]string, error) {
+	return s.ListPinnedCollectionsCtx(context.Background(), connID, dbName)
+}
+
+func (s *TableFoldService) ListPinnedCollectionsCtx(ctx context.Context, connID, dbName string) ([]string, error) {
+	ctx = s.localeCtx(ctx)
+	return s.store.ListPinnedCollections(ctx, connID, dbName)
+}
+
+func (s *TableFoldService) TogglePinCollection(connID, dbName, collection string) (bool, error) {
+	return s.TogglePinCollectionCtx(context.Background(), connID, dbName, collection)
+}
+
+func (s *TableFoldService) TogglePinCollectionCtx(ctx context.Context, connID, dbName, collection string) (bool, error) {
+	ctx = s.localeCtx(ctx)
+	return s.store.TogglePinCollection(ctx, connID, dbName, collection)
+}
+
+func (s *TableFoldService) MongoCheckDocValidator(connID, db, collection, docEJSON string) (dba.DocValidatorCheckResult, error) {
+	return s.MongoCheckDocValidatorCtx(context.Background(), connID, db, collection, docEJSON)
+}
+
+func (s *TableFoldService) MongoCheckDocValidatorCtx(ctx context.Context, connID, db, collection, docEJSON string) (dba.DocValidatorCheckResult, error) {
+	ctx, cancel := context.WithTimeout(s.localeCtx(ctx), 10*time.Second)
+	defer cancel()
+	drv, err := s.getDriver(ctx, connID)
+	if err != nil {
+		return dba.DocValidatorCheckResult{}, err
+	}
+	md, ok := drv.(*driver.MongoDriver)
+	if !ok {
+		return dba.DocValidatorCheckResult{}, fmt.Errorf("%s", i18n.T(ctx, "dba.mongo_not_driver"))
+	}
+	return dba.CheckMongoDocValidator(ctx, md, db, collection, docEJSON)
 }
 
 func (s *TableFoldService) KillMongoOp(connID, opID string) error {

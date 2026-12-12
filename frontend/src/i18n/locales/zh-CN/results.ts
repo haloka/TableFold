@@ -250,4 +250,12 @@ export const results = {
   pendingEditPill: '修改 {count} 格',
   rowMarkedDeleteTitle: '已标记删除（按 Delete 或右键可撤销）',
   rowNumMultiSelectHint: '点击选整行 · Ctrl+点击隔行多选 · Shift+点击范围选',
+  mongoInsertDocBtn: '插入文档',
+  mongoCloneDocBtn: '克隆',
+  mongoReplaceDocBtn: '整篇编辑',
+  mongoStageDeleteBtn: '暂存删除 ({count})',
+  mongoUnstageDeleteBtn: '撤销暂存删除',
+  mongoMutationBarTitle: 'MongoDB {op}：{path}',
+  mongoDeletePendingTitle: '待执行 MongoDB 批量删除（{count} 条文档）',
+  mongoNoIdGuardWarn: '当前结果集缺少 _id 字段，无法安全生成定位更新/删除语句',
 } as const satisfies Record<keyof typeof enResults, string>;
