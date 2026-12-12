@@ -2097,6 +2097,34 @@ func (s *TableFoldService) ListSettingsCtx(ctx context.Context, connID, filter s
 	return dba.ListSettings(ctx, drv, filter)
 }
 
+func (s *TableFoldService) GetServerOverview(connID string) (*dba.ServerOverviewReport, error) {
+	return s.GetServerOverviewCtx(context.Background(), connID)
+}
+
+func (s *TableFoldService) GetServerOverviewCtx(ctx context.Context, connID string) (*dba.ServerOverviewReport, error) {
+	ctx, cancel := context.WithTimeout(s.localeCtx(ctx), 15*time.Second)
+	defer cancel()
+	drv, err := s.getDriver(ctx, connID)
+	if err != nil {
+		return nil, err
+	}
+	return dba.CollectServerOverview(ctx, drv)
+}
+
+func (s *TableFoldService) GetServerDatabases(connID string) (*dba.ServerDatabasesReport, error) {
+	return s.GetServerDatabasesCtx(context.Background(), connID)
+}
+
+func (s *TableFoldService) GetServerDatabasesCtx(ctx context.Context, connID string) (*dba.ServerDatabasesReport, error) {
+	ctx, cancel := context.WithTimeout(s.localeCtx(ctx), 20*time.Second)
+	defer cancel()
+	drv, err := s.getDriver(ctx, connID)
+	if err != nil {
+		return nil, err
+	}
+	return dba.CollectServerDatabases(ctx, drv)
+}
+
 func (s *TableFoldService) StartHealthCheck(req dba.HealthCheckRequest) (jobs.Job, error) {
 	return s.StartHealthCheckCtx(context.Background(), req)
 }

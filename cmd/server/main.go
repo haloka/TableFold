@@ -774,6 +774,24 @@ func buildServerHandler(svc *app.TableFoldService, authToken string) http.Handle
 		}
 		writeJSON(w, http.StatusOK, list)
 	})
+	mux.HandleFunc("GET /api/overview", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		rep, err := svc.GetServerOverviewCtx(r.Context(), q.Get("connId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, rep)
+	})
+	mux.HandleFunc("GET /api/overview/databases", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		rep, err := svc.GetServerDatabasesCtx(r.Context(), q.Get("connId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, rep)
+	})
 	mux.HandleFunc("POST /api/internals/health", func(w http.ResponseWriter, r *http.Request) {
 		var req dba.HealthCheckRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

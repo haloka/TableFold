@@ -15,6 +15,7 @@ Full UI visual specification (37 artboards `W01–W10` + `D01–D27`): [`tablefo
 | [11-postgresql.md](./11-postgresql.md) | PostgreSQL: XID wraparound & bloat, `xmin` blockers, BUFFERS plans, `pg_stat_statements`, replication slots, index governance, lock tree |
 | [12-sqlite.md](./12-sqlite.md) | SQLite: open modes & ATTACH, WAL & checkpoints, `dbstat`, PRAGMA, health checks, affinity audit, 12-step rebuild |
 | [13-mongodb.md](./13-mongodb.md) | MongoDB: topology & read preference, MQL parsing/execution, tri-state results & `$set` generation, Pipeline Studio, Schema sampling, Explain, cluster ops |
+| [13-mongodb-workbench-v2.md](./13-mongodb-workbench-v2.md) | MongoDB Workbench v2 (P0 + P1): de-SQLized Explorer & collection context menu, full document CRUD, visual Create Index, MQL intelligence & Filter Bar, `Code` driver generator, Change Streams (`Watch`), live Monitor (`S21–S24`) |
 | [14-redis.md](./14-redis.md) | Redis / Valkey: Standalone/Sentinel/Cluster, KeyFold `SCAN` sampling & RulePack `keys:`, `redisql` & `KEEPTTL` write-back, BigKey scanner, `CLIENT LIST` / `SLOWLOG` / `ACL` |
 | [20-cross-engine.md](./20-cross-engine.md) | Cross-engine: shard schema drift audit, Schema Diff, config diff, privilege audit |
 | [30-safety.md](./30-safety.md) | Action risk classification, preflight checks, engine read-only enforcement, audit log, credentials |

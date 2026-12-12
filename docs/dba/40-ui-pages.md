@@ -1,6 +1,6 @@
 # 40 · Page Architecture & Interaction Logic
 
-Full visual mockups (37 artboards, covering Core Workbench `W01–W10` and Multi-Engine DBA `D01–D27`): [`tablefold-full-ui-design.html`](../ui/tablefold-full-ui-design.html), plus the **UI v2 & Redis Master Design Canvas** in [`ui/tablefold.pen`](../../ui/tablefold.pen) (13 master artboards `S01–S13` + reusable v2 shell/KPI/ChangePlan components in Dark & Light themes). This document specifies each page's entry point, regions, states, interactions, and data APIs; the artboards own the visual layout.
+Full visual mockups (37 artboards, covering Core Workbench `W01–W10` and Multi-Engine DBA `D01–D27`): [`tablefold-full-ui-design.html`](../ui/tablefold-full-ui-design.html), plus the **UI v2, Redis & MongoDB Workbench v2 Master Design Canvas** in [`ui/tablefold.pen`](../../ui/tablefold.pen) (master artboards `S01–S24` + reusable v2 shell/KPI/ChangePlan components in Dark & Light themes). This document specifies each page's entry point, regions, states, interactions, and data APIs; the artboards own the visual layout.
 
 Artboard anchor format: `../ui/tablefold-full-ui-design.html#artboard-<ID>` (for example `#artboard-W01`, `#artboard-D22`).
 
@@ -35,7 +35,8 @@ export type DocKind =
   | 'internals'    // Settings / Replication / Privileges / 4-Engine Health Check
   | 'designer'     // Phase 9: MySQL / PG Visual Table Designer
   | 'transfer'     // Phase 9: streaming export, Dry-Run import & backup/restore wizard
-  | 'audit';       // Phase 9: local operation Audit Log Center
+  | 'audit'        // Phase 9: local operation Audit Log Center
+  | 'mongo-watch'; // Phase 10B: MongoDB real-time Change Streams watcher
 ```
 
 ### 1.3 Common Page States
@@ -100,7 +101,7 @@ All pages retain the top connection environment color bar (PROD red / STAGING or
 | D26 `DbaImportBackup` | Export, Dry-Run Import & Backup/Restore | Phase 9 · Export/Import/Backup | All | Streaming export + first-50-row Dry-Run mapping + `--ask-pass` backup commands | Quarantine dirty rows export, zero-plaintext command generation | `PreviewImport`, `StartImport`, `BuildBackupCommand` |
 | D27 `DbaAuditLog` | Local Operation Audit Log Center | Phase 9 · Rail `sliders` → Audit | All | Env/risk/rejected filters + redacted statements + client IP recording | Export CSV / JSONL by time range | `ListAudit`, `ExportAudit` |
 
-### 2.3 UI v2 & Redis Master Canvas (`ui/tablefold.pen`: `S01–S13`)
+### 2.3 UI v2, Redis & MongoDB Workbench v2 Master Canvas (`ui/tablefold.pen`: `S01–S24`)
 
 | Artboard | Page | Engine | Main Regions & Refactored UI v2 Highlights |
 | :--- | :--- | :--- | :--- |
@@ -117,6 +118,10 @@ All pages retain the top connection environment color bar (PROD red / STAGING or
 | `S11` | Redis Explorer v2 · Namespace Tree & Key Value Viewer | Redis | Natural `db0..db15` ordering with key counts + `Non-empty` filter, `Tree (:)` / `Patterns` toggle, direct `VIEW <key>` Key Summary Header & Hash/Collection viewer (no SQL `Tables`/`Columns`/`Indexes` wrappers) |
 | `S12` | Redis Folder SCAN, Drill-Down & De-SQLized Plan | Redis | Folder `SCAN Prefix` execution, `Open ↗` / double-click drill-down to `VIEW <key>`, and de-SQLized `Slot & Complexity` tab (`Target DB`, O(1)/CRC16 details, no SQL `ANALYZE`/`Est. rows`) |
 | `S13` | Redis String/JSON Value Editor, New Key & TTL CRUD | Redis | Multi-format `JSON Pretty` / `Raw Text` / `Hex` String Editor with `SET ... KEEPTTL`, inline Set Expiry Quick-Bar (`60s/1h/24h/Persist`), `+ Add Item` / row delete, and `+ Create New Redis Key` modal |
+| `S21` | MongoDB Explorer v2, Collection Context Menu & Filter Bar | MongoDB | De-SQLized `Collections` tree with `[TS]/[Capped]/[View]/[GridFS]` badges & `PINNED` favorites, grouped collection context menu (`Shift` skip auto-exec, Pipeline/Schema/Indexes/Watch/`$currentOp`/Lifecycle ops), collapsible bidirectional Filter Bar, and context-aware MQL autocomplete |
+| `S22` | MongoDB Document Full CRUD, BSON Tree Actions & Visual Create Index | MongoDB | Toolbar `+ Insert Doc / Clone / Replace`, BSON Tree node `$set / + Field / $unset` hover actions, crimson staged-delete rows + optimistic concurrency bar, Insert/Replace EJSON modal, visual Create Index wizard (`1/-1/text/hashed/2dsphere`, `hidden`, `TTL`, `partialFilter`), and `ChangePlanBar` |
+| `S23` | MongoDB Driver Code Generator (`Code`) & MQL Intelligence | MongoDB | 3-mode query switcher (`MQL / Pipeline / Code`), AST-based driver code generator (`Java Spring Data`, `Java Sync Driver 5.x`, `Go mongo-driver/v2`, `Node.js`, `Python`) preserving BSON types, plus 4-context MQL autocomplete & Filter Bar rules |
+| `S24` | MongoDB Watch Collection (Change Streams) & Live Monitor | MongoDB | Read-only Change Streams (`insert/update/replace/delete` pills, `$match`, 500-event ring buffer, `updatedFields`/`removedFields` Diff Inspector, Standalone capability fallback) + auto-polling `$currentOp` (`ns` filter chip, `2s/5s/10s`, 60s rolling sparklines for Active Ops / WiredTiger Dirty % / 7.0 Execution Tickets) |
 
 ## 3. Engine Differences on Complex Pages
 
@@ -138,7 +143,7 @@ Retains the existing "Logical Table Group Rankings + Shard Skew + 24h/7d Trends"
 
 ### 3.3 Mongo Query Tab
 
-Toolbar: collection selector, mode (MQL Script / Pipeline Studio), ReadPreference, timeout guardrail. Result area tabs: Flattened Table, BSON Tree, EJSON, Explain Plan Tree. Switching modes synchronizes editor content bidirectionally without data loss.
+Toolbar: collection selector, 3-mode switcher (`MQL Script` / `Pipeline Studio` / `Driver Code`), `ReadPreference`, timeout guardrail, and collapsible bidirectional `Filter / Project / Sort / Limit` bar for `find()` queries. Result area tabs: Flattened Table, Split (`Table + BSON Tree`), BSON Tree, EJSON, Explain Plan Tree, plus full document CRUD (`+ Insert`, `Clone`, `Replace`, `$unset`, staged batch delete) and standalone `Watch Collection` (`mongo-watch`) tab. Switching modes synchronizes editor content bidirectionally without data loss (see [13-mongodb-workbench-v2.md](./13-mongodb-workbench-v2.md)).
 
 ## 4. Keyboard Shortcuts
 

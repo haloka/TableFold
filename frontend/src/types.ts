@@ -222,6 +222,7 @@ export interface QueryRunState {
 }
 
 export type DocKind =
+  | 'overview'
   | 'query'
   | 'inspector'
   | 'capacity'
@@ -232,6 +233,8 @@ export type DocKind =
   | 'designer'
   | 'transfer'
   | 'audit';
+
+export type OverviewSubTab = 'overview' | 'databases' | 'variables' | 'status' | 'processes' | 'commands';
 
 export interface InspectTarget {
   catalog?: string;
@@ -276,6 +279,8 @@ export interface Doc {
   schemaDiffScopeGroup?: string;
   designerTarget?: DesignerTarget;
   transferTarget?: TransferTarget;
+  overviewSubTab?: OverviewSubTab;
+  overviewSubTabSeq?: number;
 }
 
 export interface SavedQuery {

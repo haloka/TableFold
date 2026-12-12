@@ -80,4 +80,7 @@ export const shell = {
   ctxCloseCleanTabs: 'Close Unmodified Tabs',
   savedBadgeLibrary: 'Saved in SQL Library',
   savedBadgeFile: 'Linked file: {path}',
+  engineOverviewTitle: '{version} — Click to open Server Overview',
+  statusVersionOverviewTitle: 'Click to open Server Status & Overview',
+  tabKindOverview: 'Overview',
 } as const;

@@ -129,6 +129,32 @@ function buildDemoContainerDetail(conn: ConnectionInfo, path: CatalogPath): Cata
     };
   }
 
+  if (conn.dialect === 'redis') {
+    return {
+      engine: 'redis',
+      kind: 'database',
+      catalog,
+      displayName,
+      sizeBytes: 2.21 * 1024 ** 2,
+      tableCount: 230,
+      viewCount: 0,
+      indexCount: 180,
+      properties: [
+        { key: 'database', label: 'Database', value: catalog, mono: true },
+        { key: 'mode', label: 'Topology', value: 'standalone', mono: true },
+        { key: 'keys', label: 'Keys', value: '230', mono: true },
+        { key: 'expires', label: 'With TTL', value: '180', mono: true },
+        { key: 'immortalPct', label: 'No-TTL %', value: '21.7%', mono: true },
+        { key: 'avgTtl', label: 'Avg TTL', value: '6h 12m', mono: true },
+        { key: 'used_memory', label: 'Used Memory', value: '2.21 MB', mono: true },
+        { key: 'peak_memory', label: 'Peak Memory', value: '3.45 MB', mono: true },
+      ],
+      createSql: `SELECT ${catalog.replace(/^db/, '') || '0'}\nINFO keyspace`,
+      inspectedAt: new Date().toISOString(),
+      durationMs: 4,
+    };
+  }
+
   if (conn.dialect === 'sqlite') {
     return {
       engine: 'sqlite',
@@ -198,6 +224,7 @@ interface CatalogDetailModalProps {
   onOpenNewSchema?: (pgDb: string) => void;
   onOpenNewTable?: (scopeDb: string) => void;
   onOpenCapacity?: (scopeDb: string) => void;
+  onOpenOverview?: () => void;
 }
 
 export function CatalogDetailModal({
@@ -212,6 +239,7 @@ export function CatalogDetailModal({
   onOpenNewSchema,
   onOpenNewTable,
   onOpenCapacity,
+  onOpenOverview,
 }: CatalogDetailModalProps) {
   const { locale, t } = useI18n();
   const [detail, setDetail] = useState<CatalogContainerDetail | null>(null);
@@ -271,6 +299,19 @@ export function CatalogDetailModal({
             </h2>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {(onOpenCapacity || onOpenOverview) && (
+              <button
+                className="btn sm primary"
+                onClick={() => {
+                  onClose();
+                  if (conn.dialect === 'redis' && onOpenOverview) onOpenOverview();
+                  else if (onOpenCapacity) onOpenCapacity(scopeForActions);
+                  else onOpenOverview?.();
+                }}
+              >
+                {t('explorer.detailOpenFullStatsBtn')}
+              </button>
+            )}
             <button className="btn sm" onClick={() => void load()} disabled={loading}>
               <Icon name="refresh" size={12} />
               {t('explorer.detailRefresh')}
@@ -306,30 +347,42 @@ export function CatalogDetailModal({
                 </div>
                 <div className="kpi">
                   <div className="kpi-label">
-                    {detail.engine === 'mongodb' ? t('explorer.detailKpiCollections') : t('explorer.detailKpiTables')}
+                    {detail.engine === 'redis'
+                      ? t('explorer.detailKpiKeys')
+                      : detail.engine === 'mongodb'
+                        ? t('explorer.detailKpiCollections')
+                        : t('explorer.detailKpiTables')}
                   </div>
                   <div className="kpi-value">{detail.tableCount.toLocaleString(locale)}</div>
                 </div>
                 <div className="kpi">
-                  <div className="kpi-label">{t('explorer.detailKpiViews')}</div>
+                  <div className="kpi-label">
+                    {detail.engine === 'redis' ? t('explorer.detailKpiExpires') : t('explorer.detailKpiViews')}
+                  </div>
                   <div className="kpi-value">
-                    {(detail.viewCount + (detail.matViewCount ?? 0)).toLocaleString(locale)}
+                    {detail.engine === 'redis'
+                      ? (detail.properties.find((p) => p.key === 'expires')?.value ?? '0')
+                      : (detail.viewCount + (detail.matViewCount ?? 0)).toLocaleString(locale)}
                   </div>
                 </div>
                 <div className="kpi">
                   <div className="kpi-label">
-                    {detail.engine === 'postgres' && detail.kind === 'database'
-                      ? t('explorer.detailKpiSchemas')
-                      : detail.engine === 'mongodb'
-                        ? t('explorer.detailKpiObjects')
-                        : t('explorer.detailKpiRoutines')}
+                    {detail.engine === 'redis'
+                      ? t('explorer.detailKpiAvgTtl')
+                      : detail.engine === 'postgres' && detail.kind === 'database'
+                        ? t('explorer.detailKpiSchemas')
+                        : detail.engine === 'mongodb'
+                          ? t('explorer.detailKpiObjects')
+                          : t('explorer.detailKpiRoutines')}
                   </div>
                   <div className="kpi-value">
-                    {detail.engine === 'postgres' && detail.kind === 'database'
-                      ? (detail.schemaCount ?? detail.children?.length ?? 0).toLocaleString(locale)
-                      : detail.engine === 'mongodb'
-                        ? `${(detail.objectCount ?? 0).toLocaleString(locale)} / ${(detail.indexCount ?? 0).toLocaleString(locale)}`
-                        : ((detail.routineCount ?? 0) + (detail.triggerCount ?? 0)).toLocaleString(locale)}
+                    {detail.engine === 'redis'
+                      ? (detail.properties.find((p) => p.key === 'avgTtl')?.value ?? '—')
+                      : detail.engine === 'postgres' && detail.kind === 'database'
+                        ? (detail.schemaCount ?? detail.children?.length ?? 0).toLocaleString(locale)
+                        : detail.engine === 'mongodb'
+                          ? `${(detail.objectCount ?? 0).toLocaleString(locale)} / ${(detail.indexCount ?? 0).toLocaleString(locale)}`
+                          : ((detail.routineCount ?? 0) + (detail.triggerCount ?? 0)).toLocaleString(locale)}
                   </div>
                 </div>
               </div>

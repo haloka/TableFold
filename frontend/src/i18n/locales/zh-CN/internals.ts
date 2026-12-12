@@ -250,4 +250,8 @@ export const internals = {
   healthRedisFragSummary: 'mem_fragmentation_ratio=1.14（处于 1.0–1.5 健康区间）',
   healthRedisPersTitle: 'RDB / AOF 持久化状态',
   healthRedisPersSummary: 'RDB 与 AOF 后台持久化状态均正常 (ok)',
+  colSessionVal: '会话 (Session)',
+  colGlobalVal: '全局 (Global)',
+  onlySessionDiffLabel: '仅看会话≠全局 ({count})',
+  sessionOverrideBadge: '会话覆写',
 } as const satisfies Record<keyof typeof enInternals, string>;

@@ -138,4 +138,5 @@ export const app = {
   btnCancel: '取消',
   btnConfirm: '确定',
   btnContinueExec: '继续执行',
+  cmdServerOverview: '打开服务器状态与概览',
 } as const satisfies Record<keyof typeof enApp, string>;

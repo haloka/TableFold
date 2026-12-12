@@ -54,8 +54,10 @@ type ObjectStalenessResult struct {
 
 // Setting represents one engine runtime/persistent parameter (PRAGMA / GUC / MySQL variable).
 type Setting struct {
-	Name           string `json:"name"`
-	Value          string `json:"value"`
+	Name           string  `json:"name"`
+	Value          string  `json:"value"`
+	SessionValue   *string `json:"sessionValue,omitempty"`
+	SessionDiff    bool    `json:"sessionDiff,omitempty"`
 	Unit           string `json:"unit,omitempty"`
 	Scope          string `json:"scope"` // "connection" | "persistent" | "global" | pg context
 	Source         string `json:"source,omitempty"`
@@ -413,6 +415,16 @@ func ListSettings(ctx context.Context, drv driver.DBDriver, filter string) ([]Se
 		return out, nil
 
 	case driver.DialectMySQL, driver.DialectMariaDB:
+		sessMap := map[string]string{}
+		if sRows, sErr := db.QueryContext(ctx, "SHOW SESSION VARIABLES"); sErr == nil {
+			for sRows.Next() {
+				var sn, sv string
+				if scanErr := sRows.Scan(&sn, &sv); scanErr == nil {
+					sessMap[sn] = sv
+				}
+			}
+			_ = sRows.Close()
+		}
 		rows, err := db.QueryContext(ctx, "SHOW GLOBAL VARIABLES")
 		if err != nil {
 			return nil, err
@@ -427,7 +439,13 @@ func ListSettings(ctx context.Context, drv driver.DBDriver, filter string) ([]Se
 			if needle != "" && !strings.Contains(strings.ToLower(n), needle) {
 				continue
 			}
-			out = append(out, Setting{Name: n, Value: v, Scope: "global", Mutable: false})
+			item := Setting{Name: n, Value: v, Scope: "global", Mutable: false}
+			if sv, ok := sessMap[n]; ok {
+				svCopy := sv
+				item.SessionValue = &svCopy
+				item.SessionDiff = sv != v
+			}
+			out = append(out, item)
 			if len(out) >= 1200 {
 				break
 			}

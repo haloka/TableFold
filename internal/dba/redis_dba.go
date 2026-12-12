@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -622,6 +623,16 @@ func runRedisHealthCheck(ctx context.Context, drv driver.DBDriver, schema string
 	}, nil
 }
 
+func formatRedisAvgTTL(avgTTLMs int64) string {
+	if avgTTLMs <= 0 {
+		return "—"
+	}
+	if avgTTLMs < 1000 {
+		return fmt.Sprintf("%dms", avgTTLMs)
+	}
+	return formatOverviewUptime(avgTTLMs / 1000)
+}
+
 func inspectRedisContainer(ctx context.Context, drv driver.DBDriver, path driver.CatalogPath) (*CatalogContainerDetail, error) {
 	rd, ok := drv.(*driver.RedisDriver)
 	if !ok {
@@ -634,15 +645,22 @@ func inspectRedisContainer(ctx context.Context, drv driver.DBDriver, path driver
 	}
 	kv := driver.ParseRedisInfoKV(infoText)
 	ks := ParseRedisKeyspace(kv)
-	var keysCount, expiresCount int64
+	var keysCount, expiresCount, avgTTLMs int64
 	for _, entry := range ks {
 		if entry.DB == dbScope {
 			keysCount = entry.Keys
 			expiresCount = entry.Expires
+			avgTTLMs = entry.AvgTTLMs
 			break
 		}
 	}
+	immortalPct := 0.0
+	if keysCount > 0 {
+		immortalPct = math.Round(float64(keysCount-expiresCount)*1000/float64(keysCount)) / 10
+	}
 	usedMem := parseInt64KV(kv, "used_memory")
+	usedPeak := parseInt64KV(kv, "used_memory_peak")
+	peakLabel := firstNonEmpty(kv["used_memory_peak_human"], fmtBytesHuman(usedPeak))
 	return &CatalogContainerDetail{
 		Engine:      driver.DialectRedis,
 		Kind:        "database",
@@ -650,12 +668,16 @@ func inspectRedisContainer(ctx context.Context, drv driver.DBDriver, path driver
 		DisplayName: dbScope,
 		SizeBytes:   &usedMem,
 		TableCount:  keysCount,
+		IndexCount:  expiresCount,
 		Properties: []CatalogProperty{
 			{Key: "database", Label: i18n.T(ctx, "dba.cat_prop_database"), Value: dbScope, Mono: true},
 			{Key: "mode", Label: "Topology", Value: rd.Config().Mode, Mono: true},
 			{Key: "keys", Label: "Keys", Value: strconv.FormatInt(keysCount, 10), Mono: true},
 			{Key: "expires", Label: "With TTL", Value: strconv.FormatInt(expiresCount, 10), Mono: true},
-			{Key: "used_memory", Label: i18n.T(ctx, "dba.cat_prop_data_bytes"), Value: kv["used_memory_human"], Mono: true},
+			{Key: "immortalPct", Label: "No-TTL %", Value: fmt.Sprintf("%.1f%%", immortalPct), Mono: true},
+			{Key: "avgTtl", Label: "Avg TTL", Value: formatRedisAvgTTL(avgTTLMs), Mono: true},
+			{Key: "used_memory", Label: i18n.T(ctx, "dba.cat_prop_data_bytes"), Value: firstNonEmpty(kv["used_memory_human"], fmtBytesHuman(usedMem)), Mono: true},
+			{Key: "peak_memory", Label: "Peak Memory", Value: peakLabel, Mono: true},
 		},
 		CreateSQL: fmt.Sprintf("SELECT %s\nINFO keyspace", strings.TrimPrefix(dbScope, "db")),
 	}, nil

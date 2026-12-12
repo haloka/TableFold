@@ -10,6 +10,7 @@ import { internals } from './internals.ts';
 import { modals } from './modals.ts';
 import { mongo } from './mongo.ts';
 import { monitor } from './monitor.ts';
+import { overview } from './overview.ts';
 import { plan } from './plan.ts';
 import { query } from './query.ts';
 import { results } from './results.ts';
@@ -27,6 +28,7 @@ export const zhCN = {
   modals,
   mongo,
   monitor,
+  overview,
   plan,
   query,
   results,

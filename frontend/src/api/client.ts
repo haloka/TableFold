@@ -356,6 +356,8 @@ export interface CreateCatalogContainerRequest {
 export interface SettingItem {
   name: string;
   value: string;
+  sessionValue?: string;
+  sessionDiff?: boolean;
   unit?: string;
   scope: string;
   source?: string;
@@ -363,6 +365,118 @@ export interface SettingItem {
   mutable: boolean;
   needsVacuum?: boolean;
   description?: string;
+}
+
+export interface OverviewBadge {
+  label: string;
+  tone: 'ok' | 'warn' | 'danger' | 'info' | 'muted' | string;
+}
+
+export interface OverviewKPI {
+  key: string;
+  label: string;
+  value: string;
+  badge?: string;
+  badgeTone?: string;
+  barPct: number;
+  barTone: string;
+}
+
+export interface OverviewKV {
+  key: string;
+  label: string;
+  value: string;
+  fullText?: string;
+  tone?: string;
+  copyable?: boolean;
+}
+
+export interface OverviewSection {
+  id: 'server' | 'memory' | 'traffic' | string;
+  title: string;
+  linkText?: string;
+  linkDest?: 'settings' | 'capacity' | 'sessions' | 'replication' | string;
+  items: OverviewKV[];
+}
+
+export interface StatusCounterItem {
+  name: string;
+  category: string;
+  value: string;
+  numValue?: number;
+  unit?: 'bytes' | 'count' | 'usec' | 'pct' | string;
+}
+
+export interface CommandStatItem {
+  command: string;
+  calls: number;
+  sharePct: number;
+  avgUsec?: number;
+  totalUsec?: number;
+}
+
+export interface DatabaseSummaryItem {
+  name: string;
+  objectCount: number;
+  expires?: number;
+  immortalPct?: number;
+  avgTtlMs?: number;
+  dataBytes?: number;
+  indexBytes?: number;
+  totalBytes?: number;
+  sharePct: number;
+  charset?: string;
+  collation?: string;
+  owner?: string;
+  activeConns?: number;
+  cacheHitPct?: number;
+  extra?: string;
+}
+
+export interface ServerOverviewReport {
+  connId: string;
+  engine: string;
+  flavor?: string;
+  version: string;
+  rawVersion?: string;
+  topology?: string;
+  roleBadge?: string;
+  readOnly: boolean;
+  tlsVersion?: string;
+  protocolBadge?: string;
+  hostDisplay: string;
+  os?: string;
+  arch?: string;
+  pid?: string;
+  uptimeSec: number;
+  serverId?: string;
+  collectedAt: string;
+  collectedUnixMs: number;
+  durationMs: number;
+  databaseCount: number;
+  variableCount: number;
+  statusCount: number;
+  processCount: number;
+  commandCount: number;
+  kpis: OverviewKPI[];
+  sections: OverviewSection[];
+  flags: OverviewBadge[];
+  databases: DatabaseSummaryItem[];
+  databasesLoaded: boolean;
+  databasesAt?: string;
+  commands: CommandStatItem[];
+  statusCounters: StatusCounterItem[];
+  rateCounters?: Record<string, number>;
+  warnings?: string[];
+}
+
+export interface ServerDatabasesReport {
+  connId: string;
+  engine: string;
+  databases: DatabaseSummaryItem[];
+  collectedAt: string;
+  durationMs: number;
+  warnings?: string[];
 }
 
 // ---------- Phase 6: MySQL & PostgreSQL Deep DBA Types ----------
@@ -2023,6 +2137,16 @@ export async function listSettingsBackend(connId: string, filter = ''): Promise<
   const qs = `connId=${encodeURIComponent(connId)}&filter=${encodeURIComponent(filter)}`;
   const res = await rpc<SettingItem[] | null>('ListSettings', [connId, filter], `/api/internals/settings?${qs}`);
   return res ?? [];
+}
+
+export async function getServerOverviewBackend(connId: string): Promise<ServerOverviewReport> {
+  const qs = `connId=${encodeURIComponent(connId)}`;
+  return rpc<ServerOverviewReport>('GetServerOverview', [connId], `/api/overview?${qs}`);
+}
+
+export async function getServerDatabasesBackend(connId: string): Promise<ServerDatabasesReport> {
+  const qs = `connId=${encodeURIComponent(connId)}`;
+  return rpc<ServerDatabasesReport>('GetServerDatabases', [connId], `/api/overview/databases?${qs}`);
 }
 
 export async function startHealthCheckBackend(connId: string, schema: string, checks: string[]): Promise<Job> {

@@ -31,6 +31,8 @@ interface InternalsViewProps {
   db: string;
   demoMode: boolean;
   capabilities?: CapabilityManifest;
+  embeddedMode?: 'settings';
+  onSettingsCountChange?: (count: number) => void;
   onOpenSql: (sql: string, title: string, autoRun?: boolean) => void;
   onOpenAudit?: () => void;
   onCopy?: (text: string, what: string) => void;
@@ -272,10 +274,11 @@ function buildDemoPrivileges(conn: ConnectionInfo): PrivilegeMatrix {
   };
 }
 
-export function InternalsView({ conn, connections = [], db, demoMode, capabilities, onOpenSql, onOpenAudit, onCopy, onJobTrack }: InternalsViewProps) {
+export function InternalsView({ conn, connections = [], db, demoMode, capabilities, embeddedMode, onSettingsCountChange, onOpenSql, onOpenAudit, onCopy, onJobTrack }: InternalsViewProps) {
   const { t, locale } = useI18n();
   const [subTab, setSubTab] = useState<'settings' | 'health' | 'replication' | 'security'>('settings');
   const [filter, setFilter] = useState('');
+  const [onlySessionDiff, setOnlySessionDiff] = useState(false);
   const [settings, setSettings] = useState<SettingItem[]>([]);
   const [editingSetting, setEditingSetting] = useState<{ name: string; value: string } | null>(null);
   const [plan, setPlan] = useState<ChangePlan | null>(null);
@@ -330,57 +333,55 @@ export function InternalsView({ conn, connections = [], db, demoMode, capabiliti
     setErr(null);
     try {
       if (demoMode) {
+        let demoList: SettingItem[];
         if (conn.dialect === 'sqlite') {
-          setSettings(
-            getDemoSqliteSettings().filter(
-              (s) => !filter || s.name.includes(filter.toLowerCase()) || (s.description ?? '').toLowerCase().includes(filter.toLowerCase())
-            )
+          demoList = getDemoSqliteSettings().filter(
+            (s) => !filter || s.name.includes(filter.toLowerCase()) || (s.description ?? '').toLowerCase().includes(filter.toLowerCase())
           );
         } else if (conn.dialect === 'postgres') {
-          setSettings(
-            [
-              { name: 'shared_buffers', value: '2097152', unit: '8kB', scope: 'postmaster', source: 'configuration file', pendingRestart: false, mutable: false, description: 'Sets the number of shared memory buffers used by the server.' },
-              { name: 'work_mem', value: '65536', unit: 'kB', scope: 'user', source: 'configuration file', pendingRestart: false, mutable: false, description: 'Sets the maximum memory to be used for query workspaces.' },
-              { name: 'autovacuum_freeze_max_age', value: '200000000', scope: 'postmaster', source: 'default', pendingRestart: false, mutable: false, description: 'Age at which to autovacuum a table to prevent transaction ID wraparound.' },
-              { name: 'max_connections', value: '500', scope: 'postmaster', source: 'configuration file', pendingRestart: true, mutable: false, description: 'Sets the maximum number of concurrent connections.' },
-            ].filter((s) => !filter || s.name.includes(filter.toLowerCase()))
-          );
+          demoList = [
+            { name: 'shared_buffers', value: '2097152', unit: '8kB', scope: 'postmaster', source: 'configuration file', pendingRestart: false, mutable: false, description: 'Sets the number of shared memory buffers used by the server.' },
+            { name: 'work_mem', value: '65536', unit: 'kB', scope: 'user', source: 'configuration file', pendingRestart: false, mutable: false, description: 'Sets the maximum memory to be used for query workspaces.' },
+            { name: 'autovacuum_freeze_max_age', value: '200000000', scope: 'postmaster', source: 'default', pendingRestart: false, mutable: false, description: 'Age at which to autovacuum a table to prevent transaction ID wraparound.' },
+            { name: 'max_connections', value: '500', scope: 'postmaster', source: 'configuration file', pendingRestart: true, mutable: false, description: 'Sets the maximum number of concurrent connections.' },
+          ].filter((s) => !filter || s.name.includes(filter.toLowerCase()));
         } else if (conn.dialect === 'mongodb') {
-          setSettings(
-            [
-              { name: 'wiredTigerConcurrentReadTransactions', value: '128', scope: 'runtime', mutable: false, description: t('internals.mongoWtReadDesc') },
-              { name: 'wiredTigerConcurrentWriteTransactions', value: '128', scope: 'runtime', mutable: false, description: t('internals.mongoWtWriteDesc') },
-              { name: 'maxTimeMS', value: '30000', scope: 'session', mutable: false, description: t('internals.mongoMaxTimeDesc') },
-              { name: 'slowOpThresholdMs', value: '100', scope: 'runtime', mutable: false, description: t('internals.mongoSlowOpDesc') },
-            ].filter((s) => !filter || s.name.includes(filter.toLowerCase()))
-          );
+          demoList = [
+            { name: 'wiredTigerConcurrentReadTransactions', value: '128', scope: 'runtime', mutable: false, description: t('internals.mongoWtReadDesc') },
+            { name: 'wiredTigerConcurrentWriteTransactions', value: '128', scope: 'runtime', mutable: false, description: t('internals.mongoWtWriteDesc') },
+            { name: 'maxTimeMS', value: '30000', scope: 'session', mutable: false, description: t('internals.mongoMaxTimeDesc') },
+            { name: 'slowOpThresholdMs', value: '100', scope: 'runtime', mutable: false, description: t('internals.mongoSlowOpDesc') },
+          ].filter((s) => !filter || s.name.includes(filter.toLowerCase()));
         } else if (conn.dialect === 'redis') {
-          setSettings(
-            [
-              { name: 'maxmemory', value: '8589934592', scope: 'runtime', mutable: !conn.readOnly, description: 'Maximum memory cap before eviction policy triggers' },
-              { name: 'maxmemory-policy', value: 'allkeys-lru', scope: 'runtime', mutable: !conn.readOnly, description: 'Key eviction policy (noeviction / allkeys-lru / volatile-lru)' },
-              { name: 'slowlog-log-slower-than', value: '10000', scope: 'runtime', mutable: !conn.readOnly, description: 'Microseconds threshold to log slow commands' },
-              { name: 'activedefrag', value: 'yes', scope: 'runtime', mutable: !conn.readOnly, description: 'Active memory defragmentation' },
-            ].filter((s) => !filter || s.name.includes(filter.toLowerCase()))
-          );
+          demoList = [
+            { name: 'maxmemory', value: '8589934592', scope: 'runtime', mutable: !conn.readOnly, description: 'Maximum memory cap before eviction policy triggers' },
+            { name: 'maxmemory-policy', value: 'allkeys-lru', scope: 'runtime', mutable: !conn.readOnly, description: 'Key eviction policy (noeviction / allkeys-lru / volatile-lru)' },
+            { name: 'slowlog-log-slower-than', value: '10000', scope: 'runtime', mutable: !conn.readOnly, description: 'Microseconds threshold to log slow commands' },
+            { name: 'activedefrag', value: 'yes', scope: 'runtime', mutable: !conn.readOnly, description: 'Active memory defragmentation' },
+          ].filter((s) => !filter || s.name.includes(filter.toLowerCase()));
         } else {
-          setSettings(
-            [
-              { name: 'innodb_buffer_pool_size', value: '17179869184', scope: 'global', mutable: false, description: t('internals.mysqlBpDesc') },
-              { name: 'max_connections', value: '2000', scope: 'global', mutable: false, description: t('internals.mysqlMaxConnDesc') },
-              { name: 'innodb_print_all_deadlocks', value: 'ON', scope: 'global', mutable: false, description: t('internals.mysqlPrintDeadlocksDesc') },
-              { name: 'binlog_format', value: 'ROW', scope: 'global', mutable: false, description: t('internals.mysqlBinlogDesc') },
-            ].filter((s) => !filter || s.name.includes(filter.toLowerCase()))
-          );
+          demoList = [
+            { name: 'autocommit', value: 'ON', sessionValue: 'OFF', sessionDiff: true, scope: 'global', mutable: false, description: 'Auto-commit mode per SQL statement' },
+            { name: 'binlog_format', value: 'ROW', sessionValue: 'ROW', sessionDiff: false, scope: 'global', mutable: false, description: t('internals.mysqlBinlogDesc') },
+            { name: 'innodb_buffer_pool_size', value: '17179869184', sessionValue: '17179869184', sessionDiff: false, scope: 'global', mutable: false, description: t('internals.mysqlBpDesc') },
+            { name: 'innodb_print_all_deadlocks', value: 'ON', sessionValue: 'ON', sessionDiff: false, scope: 'global', mutable: false, description: t('internals.mysqlPrintDeadlocksDesc') },
+            { name: 'max_connections', value: '2000', sessionValue: '2000', sessionDiff: false, scope: 'global', mutable: false, description: t('internals.mysqlMaxConnDesc') },
+            { name: 'sql_mode', value: 'NO_ENGINE_SUBSTITUTION', sessionValue: 'STRICT_ALL_TABLES', sessionDiff: true, scope: 'global', mutable: false, description: 'Server SQL compatibility mode' },
+            { name: 'time_zone', value: 'SYSTEM', sessionValue: '+08:00', sessionDiff: true, scope: 'global', mutable: false, description: 'Active session vs server global time zone' },
+          ].filter((s) => !filter || s.name.includes(filter.toLowerCase()));
         }
+        setSettings(demoList);
+        if (!filter) onSettingsCountChange?.(demoList.length);
         return;
       }
       const list = await listSettingsBackend(conn.id, filter);
-      setSettings(list ?? []);
+      const resolved = list ?? [];
+      setSettings(resolved);
+      if (!filter) onSettingsCountChange?.(resolved.length);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
-  }, [conn.id, conn.dialect, demoMode, filter, locale, t]);
+  }, [conn.id, conn.dialect, conn.readOnly, demoMode, filter, locale, onSettingsCountChange, t]);
 
   const runCompare = useCallback(async () => {
     if (!compareTargetId) {
@@ -657,6 +658,251 @@ export function InternalsView({ conn, connections = [], db, demoMode, capabiliti
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const hasSessionCol = settings.some((s) => s.sessionValue !== undefined);
+  const sessionDiffCount = settings.filter((s) => s.sessionDiff).length;
+  const visibleSettings = hasSessionCol && onlySessionDiff ? settings.filter((s) => s.sessionDiff) : settings;
+
+  const settingsBody = (
+    <div style={{ marginTop: embeddedMode === 'settings' ? 0 : 12 }}>
+      <div className="toolbar-inline" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+        <input
+          className="field"
+          style={{ width: 240 }}
+          placeholder={t('internals.searchSettingsPlaceholder')}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        {hasSessionCol && !diffRep && (
+          <label className="check-row" style={{ fontSize: 12 }}>
+            <input type="checkbox" checked={onlySessionDiff} onChange={(e) => setOnlySessionDiff(e.target.checked)} />
+            <span>{t('internals.onlySessionDiffLabel', { count: sessionDiffCount })}</span>
+          </label>
+        )}
+        {!isSQLite && (
+          <>
+            <select className="select" style={{ width: 220 }} value={compareTargetId} onChange={(e) => setCompareTargetId(e.target.value)}>
+              <option value="">{t('internals.singleInstanceOpt')}</option>
+              {sameEnginePeers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {t('internals.compareOption', { name: c.name, env: c.env.toUpperCase() })}
+                </option>
+              ))}
+            </select>
+            {compareTargetId && (
+              <>
+                <label className="check-row" style={{ fontSize: 12 }}>
+                  <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />
+                  {t('internals.onlyDiffLabel')}
+                </label>
+                <input
+                  className="field mono"
+                  style={{ width: 240 }}
+                  title={t('internals.ignoreTitle')}
+                  value={ignoreInput}
+                  onChange={(e) => setIgnoreInput(e.target.value)}
+                />
+                <button className="btn sm" onClick={() => void runCompare()} disabled={diffLoading}>
+                  {t('internals.recompareBtn')}
+                </button>
+              </>
+            )}
+          </>
+        )}
+        {embeddedMode === 'settings' && (
+          <button className="btn sm" onClick={() => void loadSettings()}>
+            <Icon name="refresh" size={13} />
+            {t('internals.refreshTabBtn')}
+          </button>
+        )}
+        <span className="muted" style={{ fontSize: 12, marginLeft: 'auto' }}>
+          {diffRep
+            ? t('internals.diffSummaryCount', { total: diffRep.totalCount.toLocaleString(locale), diff: diffRep.diffCount.toLocaleString(locale) })
+            : t('internals.totalSettingsCount', { count: visibleSettings.length.toLocaleString(locale) })}
+        </span>
+      </div>
+
+      {diffRep ? (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('internals.colParamName')}</th>
+              <th>{t('internals.colConnCurrent', { name: diffRep.connA })}</th>
+              <th>{t('internals.colConnCompare', { name: diffRep.connB })}</th>
+              <th>{t('internals.colNormStatus')}</th>
+              <th>{t('internals.colDesc')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(diffRep.items ?? []).map((item) => (
+              <tr key={item.name}>
+                <td className="mono">{item.name}</td>
+                <td className="mono">
+                  {item.missingInA ? <span className="muted">{t('internals.missingVal')}</span> : `${item.valueA}${item.unitA ? ` ${item.unitA}` : ''}`}
+                </td>
+                <td className="mono">
+                  {item.missingInB ? <span className="muted">{t('internals.missingVal')}</span> : `${item.valueB}${item.unitB ? ` ${item.unitB}` : ''}`}
+                </td>
+                <td>
+                  {item.ignored ? (
+                    <span className="tag">{t('internals.statusIgnored')}</span>
+                  ) : item.unitEquivalent ? (
+                    <span className="tag ok">{t('internals.statusUnitEq')}</span>
+                  ) : item.different ? (
+                    <span className="tag warn">{t('internals.statusDiff')}</span>
+                  ) : (
+                    <span className="tag ok">{t('internals.statusSame')}</span>
+                  )}
+                </td>
+                <td className="muted" style={{ fontSize: 12 }}>{item.description || '—'}</td>
+              </tr>
+            ))}
+            {(diffRep.items ?? []).length === 0 && (
+              <tr>
+                <td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 20 }}>{t('internals.noDiffEmpty')}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('internals.colParamName')}</th>
+              {hasSessionCol ? (
+                <>
+                  <th>{t('internals.colSessionVal')}</th>
+                  <th>{t('internals.colGlobalVal')}</th>
+                </>
+              ) : (
+                <th>{t('internals.colCurrentVal')}</th>
+              )}
+              <th>{t('internals.colScopeSource')}</th>
+              <th>{t('internals.colDesc')}</th>
+              <th>{t('internals.colActions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visibleSettings.map((s) => (
+              <tr key={s.name} className={s.sessionDiff ? 'ov-diff-row' : undefined}>
+                <td className="mono">
+                  {s.name}
+                  {s.sessionDiff && (
+                    <span className="tag warn" style={{ marginLeft: 6, fontSize: 10 }}>
+                      {t('internals.sessionOverrideBadge')}
+                    </span>
+                  )}
+                </td>
+                {hasSessionCol ? (
+                  <>
+                    <td className="mono" style={{ color: s.sessionDiff ? 'var(--warn)' : undefined, fontWeight: s.sessionDiff ? 600 : undefined }}>
+                      {s.sessionValue === undefined ? '—' : s.sessionValue === '' ? '""' : s.sessionValue}
+                    </td>
+                    <td className="mono muted">
+                      {s.value || '—'}
+                      {s.unit ? <span className="muted"> {s.unit}</span> : ''}
+                    </td>
+                  </>
+                ) : (
+                  <td className="mono">
+                    {editingSetting?.name === s.name ? (
+                      <span style={{ display: 'flex', gap: 4 }}>
+                        <input
+                          className="field mono"
+                          style={{ width: 120, height: 24 }}
+                          value={editingSetting.value}
+                          onChange={(e) => setEditingSetting({ ...editingSetting, value: e.target.value })}
+                        />
+                        <button className="btn sm primary" onClick={() => void planPragmaChange()}>
+                          {t('internals.genPlanBtn')}
+                        </button>
+                        <button className="btn sm ghost" onClick={() => setEditingSetting(null)}>
+                          {t('internals.cancelBtn')}
+                        </button>
+                      </span>
+                    ) : (
+                      <span>
+                        {s.value || '—'}
+                        {s.unit ? <span className="muted"> {s.unit}</span> : ''}
+                      </span>
+                    )}
+                  </td>
+                )}
+                <td>
+                  <span className={`tag ${s.scope === 'persistent' || s.scope === 'postmaster' ? 'warn' : ''}`}>
+                    {s.scope}
+                    {s.needsVacuum ? t('internals.needsVacuumBadge') : ''}
+                    {s.pendingRestart ? t('internals.pendingRestartBadge') : ''}
+                  </span>
+                </td>
+                <td className="muted" style={{ fontSize: 12 }}>{s.description || '—'}</td>
+                <td>
+                  {isSQLite || conn.dialect === 'redis' ? (
+                    s.mutable ? (
+                      <button
+                        className="btn sm"
+                        disabled={conn.readOnly && s.scope === 'persistent'}
+                        onClick={() => setEditingSetting({ name: s.name, value: s.value })}
+                      >
+                        {t('internals.editBtn')}
+                      </button>
+                    ) : (
+                      <span className="muted" style={{ fontSize: 11.5 }}>{t('internals.readOnlyLabel')}</span>
+                    )
+                  ) : conn.dialect === 'postgres' ? (
+                    <button
+                      className="btn sm ghost"
+                      onClick={() => copyText(`ALTER SYSTEM SET ${s.name} = '${s.value}';\nSELECT pg_reload_conf();`, t('internals.copiedPgSysWhat', { name: s.name }))}
+                    >
+                      {t('internals.copyPgSysBtn')}
+                    </button>
+                  ) : (
+                    <button
+                      className="btn sm ghost"
+                      onClick={() => copyText(`SET GLOBAL ${s.name} = ${s.value};`, t('internals.copiedMysqlSetWhat', { name: s.name }))}
+                    >
+                      {t('internals.copyMysqlSetBtn')}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+
+  if (embeddedMode === 'settings') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: plan ? 96 : 0 }}>
+        <section className="card">
+          {err && (
+            <div className="notice error" style={{ marginBottom: 10 }}>
+              <Icon name="error" size={14} />
+              {err}
+            </div>
+          )}
+          {settingsBody}
+        </section>
+        {plan && (
+          <ChangePlanBar
+            plan={plan}
+            connName={conn.name}
+            readOnly={conn.readOnly}
+            demoMode={demoMode}
+            onOpenInEditor={(sql, title) => onOpenSql(sql, title, false)}
+            onJobTrack={onJobTrack}
+            onApplied={() => {
+              setPlan(null);
+              void loadSettings();
+            }}
+            onClear={() => setPlan(null)}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="doc-page" style={{ paddingBottom: plan ? 110 : 24 }}>
       <section className="card">
@@ -721,177 +967,7 @@ export function InternalsView({ conn, connections = [], db, demoMode, capabiliti
         )}
 
         {/* Tab 1 */}
-        {subTab === 'settings' && (
-          <div style={{ marginTop: 12 }}>
-            <div className="toolbar-inline" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-              <input
-                className="field"
-                style={{ width: 240 }}
-                placeholder={t('internals.searchSettingsPlaceholder')}
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-              />
-              {!isSQLite && (
-                <>
-                  <select className="select" style={{ width: 220 }} value={compareTargetId} onChange={(e) => setCompareTargetId(e.target.value)}>
-                    <option value="">{t('internals.singleInstanceOpt')}</option>
-                    {sameEnginePeers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {t('internals.compareOption', { name: c.name, env: c.env.toUpperCase() })}
-                      </option>
-                    ))}
-                  </select>
-                  {compareTargetId && (
-                    <>
-                      <label className="check-row" style={{ fontSize: 12 }}>
-                        <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />
-                        {t('internals.onlyDiffLabel')}
-                      </label>
-                      <input
-                        className="field mono"
-                        style={{ width: 240 }}
-                        title={t('internals.ignoreTitle')}
-                        value={ignoreInput}
-                        onChange={(e) => setIgnoreInput(e.target.value)}
-                      />
-                      <button className="btn sm" onClick={() => void runCompare()} disabled={diffLoading}>
-                        {t('internals.recompareBtn')}
-                      </button>
-                    </>
-                  )}
-                </>
-              )}
-              <span className="muted" style={{ fontSize: 12, marginLeft: 'auto' }}>
-                {diffRep
-                  ? t('internals.diffSummaryCount', { total: diffRep.totalCount.toLocaleString(locale), diff: diffRep.diffCount.toLocaleString(locale) })
-                  : t('internals.totalSettingsCount', { count: (settings ?? []).length.toLocaleString(locale) })}
-              </span>
-            </div>
-
-            {diffRep ? (
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>{t('internals.colParamName')}</th>
-                    <th>{t('internals.colConnCurrent', { name: diffRep.connA })}</th>
-                    <th>{t('internals.colConnCompare', { name: diffRep.connB })}</th>
-                    <th>{t('internals.colNormStatus')}</th>
-                    <th>{t('internals.colDesc')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(diffRep.items ?? []).map((item) => (
-                    <tr key={item.name}>
-                      <td className="mono">{item.name}</td>
-                      <td className="mono">
-                        {item.missingInA ? <span className="muted">{t('internals.missingVal')}</span> : `${item.valueA}${item.unitA ? ` ${item.unitA}` : ''}`}
-                      </td>
-                      <td className="mono">
-                        {item.missingInB ? <span className="muted">{t('internals.missingVal')}</span> : `${item.valueB}${item.unitB ? ` ${item.unitB}` : ''}`}
-                      </td>
-                      <td>
-                        {item.ignored ? (
-                          <span className="tag">{t('internals.statusIgnored')}</span>
-                        ) : item.unitEquivalent ? (
-                          <span className="tag ok">{t('internals.statusUnitEq')}</span>
-                        ) : item.different ? (
-                          <span className="tag warn">{t('internals.statusDiff')}</span>
-                        ) : (
-                          <span className="tag ok">{t('internals.statusSame')}</span>
-                        )}
-                      </td>
-                      <td className="muted" style={{ fontSize: 12 }}>{item.description || '—'}</td>
-                    </tr>
-                  ))}
-                  {(diffRep.items ?? []).length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 20 }}>{t('internals.noDiffEmpty')}</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            ) : (
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>{t('internals.colParamName')}</th>
-                    <th>{t('internals.colCurrentVal')}</th>
-                    <th>{t('internals.colScopeSource')}</th>
-                    <th>{t('internals.colDesc')}</th>
-                    <th>{t('internals.colActions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(settings ?? []).map((s) => (
-                    <tr key={s.name}>
-                      <td className="mono">{s.name}</td>
-                      <td className="mono">
-                        {editingSetting?.name === s.name ? (
-                          <span style={{ display: 'flex', gap: 4 }}>
-                            <input
-                              className="field mono"
-                              style={{ width: 120, height: 24 }}
-                              value={editingSetting.value}
-                              onChange={(e) => setEditingSetting({ ...editingSetting, value: e.target.value })}
-                            />
-                            <button className="btn sm primary" onClick={() => void planPragmaChange()}>
-                              {t('internals.genPlanBtn')}
-                            </button>
-                            <button className="btn sm ghost" onClick={() => setEditingSetting(null)}>
-                              {t('internals.cancelBtn')}
-                            </button>
-                          </span>
-                        ) : (
-                          <span>
-                            {s.value || '—'}
-                            {s.unit ? <span className="muted"> {s.unit}</span> : ''}
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <span className={`tag ${s.scope === 'persistent' || s.scope === 'postmaster' ? 'warn' : ''}`}>
-                          {s.scope}
-                          {s.needsVacuum ? t('internals.needsVacuumBadge') : ''}
-                          {s.pendingRestart ? t('internals.pendingRestartBadge') : ''}
-                        </span>
-                      </td>
-                      <td className="muted" style={{ fontSize: 12 }}>{s.description || '—'}</td>
-                      <td>
-                        {isSQLite || conn.dialect === 'redis' ? (
-                          s.mutable ? (
-                            <button
-                              className="btn sm"
-                              disabled={conn.readOnly && s.scope === 'persistent'}
-                              onClick={() => setEditingSetting({ name: s.name, value: s.value })}
-                            >
-                              {t('internals.editBtn')}
-                            </button>
-                          ) : (
-                            <span className="muted" style={{ fontSize: 11.5 }}>{t('internals.readOnlyLabel')}</span>
-                          )
-                        ) : conn.dialect === 'postgres' ? (
-                          <button
-                            className="btn sm ghost"
-                            onClick={() => copyText(`ALTER SYSTEM SET ${s.name} = '${s.value}';\nSELECT pg_reload_conf();`, t('internals.copiedPgSysWhat', { name: s.name }))}
-                          >
-                            {t('internals.copyPgSysBtn')}
-                          </button>
-                        ) : (
-                          <button
-                            className="btn sm ghost"
-                            onClick={() => copyText(`SET GLOBAL ${s.name} = ${s.value};`, t('internals.copiedMysqlSetWhat', { name: s.name }))}
-                          >
-                            {t('internals.copyMysqlSetBtn')}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
+        {subTab === 'settings' && settingsBody}
 
         {/* Tab 2 */}
         {subTab === 'health' && (

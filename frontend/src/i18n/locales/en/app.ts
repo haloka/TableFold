@@ -136,4 +136,5 @@ export const app = {
   btnCancel: 'Cancel',
   btnConfirm: 'Confirm',
   btnContinueExec: 'Continue Execution',
+  cmdServerOverview: 'Open Server Overview & Status',
 } as const;

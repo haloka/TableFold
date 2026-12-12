@@ -8,6 +8,7 @@ import {
   type GroupInfo,
   ROUTINE_COUNT,
   VIEW_COUNT,
+  formatBytes,
   physicalNames,
 } from '../demo/catalog';
 import { type CatalogDriftResult, cancelQueryBackend, listGroupShards, redisSearchKeysBackend } from '../api/client';
@@ -25,7 +26,7 @@ import {
 } from '../lib/redisTree';
 import { inferDemoRedisType } from '../demo/engine';
 import { useI18n, type TranslateFn } from '../i18n';
-import type { CatalogPath, RedisSearchKeyItem } from '../types';
+import type { CatalogPath, OverviewSubTab, RedisSearchKeyItem } from '../types';
 
 export interface TableRef {
   connId: string;
@@ -55,6 +56,7 @@ interface ObjectExplorerProps {
   loadingPgDbs?: ReadonlySet<string>;
   driftByDb: Record<string, CatalogDriftResult>;
   redisKeyspace?: Record<string, Record<string, number>>;
+  dbSizesByConn?: Record<string, Record<string, number>>;
   rowHeight: number;
   reveal: RevealRequest | null;
   onUseConnection: (connId: string, db: string) => void;
@@ -82,6 +84,7 @@ interface ObjectExplorerProps {
   onInsert: (text: string) => void;
   onCopy: (text: string) => void;
   onCapacity: (connId: string, db?: string) => void;
+  onOverview?: (connId: string, subTab?: OverviewSubTab) => void;
   onRules?: (connId: string, db: string) => void;
   onRefresh: () => void;
 }
@@ -271,6 +274,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
     loadingPgDbs,
     driftByDb,
     redisKeyspace,
+    dbSizesByConn,
     rowHeight,
     reveal,
   } = props;
@@ -827,7 +831,9 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       const groups = groupsForDb(conn.id, dbScope);
       const did = `d:${conn.id}:${dbScope}`;
       const dbOpen = isOpen(did);
-      out.push({ id: did, kind: 'db', depth: baseDepth, label: displayLabel, expandable: true, expanded: dbOpen, conn, pgDb, db: dbScope });
+      const cachedSz = !pgDb ? dbSizesByConn?.[conn.id]?.[dbScope] : undefined;
+      const meta = cachedSz !== undefined && cachedSz > 0 ? formatBytes(cachedSz) : undefined;
+      out.push({ id: did, kind: 'db', depth: baseDepth, label: displayLabel, expandable: true, expanded: dbOpen, conn, pgDb, db: dbScope, meta });
       if (!dbOpen) return;
       const tid = `t:${conn.id}:${dbScope}`;
       const tablesOpen = isOpen(tid);
@@ -944,6 +950,13 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
         for (const pgDb of conn.databases) {
           const pgId = `pgdb:${conn.id}:${pgDb}`;
           const pgOpen = q ? pgDb === activePgDb || (!activePgDb && pgDb === (conn.defaultDatabase || conn.databases[0])) : expanded.has(pgId);
+          const pgSize = dbSizesByConn?.[conn.id]?.[pgDb];
+          const pgMeta =
+            pgSize !== undefined && pgSize > 0
+              ? formatBytes(pgSize)
+              : pgDb === conn.defaultDatabase
+                ? t('explorer.pgDefaultTag')
+                : undefined;
           out.push({
             id: pgId,
             kind: 'pgdb',
@@ -953,7 +966,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
             expanded: pgOpen,
             conn,
             pgDb,
-            meta: pgDb === conn.defaultDatabase ? t('explorer.pgDefaultTag') : undefined,
+            meta: pgMeta,
           });
           if (!pgOpen) continue;
           const dbKey = `${conn.id}:${pgDb}`;
@@ -1051,7 +1064,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       }
     }
     return out;
-  }, [connections, expanded, groupByEnv, collapsedEnvs, q, rawFilter, activeConnId, activeConn, activeDb, activeLiveSearch, searchCollapsed, groupsForDb, loadedDbs, syncingDbs, refreshingConns, pgSchemasByDb, loadingPgDbs, driftByDb, demoMode, remoteShards, redisKeyspace, redisViewMode, redisNonEmptyOnly, redisCaseInsensitive, locale, t]);
+  }, [connections, expanded, groupByEnv, collapsedEnvs, q, rawFilter, activeConnId, activeConn, activeDb, activeLiveSearch, searchCollapsed, groupsForDb, loadedDbs, syncingDbs, refreshingConns, pgSchemasByDb, loadingPgDbs, driftByDb, demoMode, remoteShards, redisKeyspace, dbSizesByConn, redisViewMode, redisNonEmptyOnly, redisCaseInsensitive, locale, t]);
 
   const virt = useVirtualizer({
     count: nodes.length,
@@ -1186,6 +1199,14 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
     } else if (n.kind === 'conn' && n.conn.dialect === 'redis') {
       const firstDb = sortRedisDbs(n.conn.databases)[0] ?? 'db0';
       items = [
+        ...(props.onOverview
+          ? [
+              { label: t('explorer.ctxServerOverview'), kbd: 'Ctrl+Shift+O', onSelect: () => props.onOverview!(n.conn.id, 'overview') },
+              { label: t('explorer.ctxVariables'), onSelect: () => props.onOverview!(n.conn.id, 'variables') },
+              { label: t('explorer.ctxSessions'), kbd: 'Ctrl+Shift+M', onSelect: () => props.onOverview!(n.conn.id, 'processes') },
+              { separator: true } as MenuItem,
+            ]
+          : []),
         { label: t('explorer.ctxUseConn'), onSelect: () => props.onUseConnection(n.conn.id, firstDb) },
         { label: t('explorer.ctxRedisRefreshKeyspace'), onSelect: () => props.onRefreshDbs(n.conn.id) },
         ...(props.onNewRedisKey && !n.conn.readOnly
@@ -1211,6 +1232,16 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
           : (n.conn.databases[0] ?? '');
       const canCreateDb = n.conn.dialect === 'postgres' || isMySQLFamily(n.conn.dialect) || n.conn.dialect === 'mongodb';
       items = [
+        ...(props.onOverview
+          ? [
+              { label: t('explorer.ctxServerOverview'), kbd: 'Ctrl+Shift+O', onSelect: () => props.onOverview!(n.conn.id, 'overview') },
+              { label: t('explorer.ctxVariables'), onSelect: () => props.onOverview!(n.conn.id, 'variables') },
+              ...(n.conn.dialect !== 'sqlite'
+                ? [{ label: t('explorer.ctxSessions'), kbd: 'Ctrl+Shift+M', onSelect: () => props.onOverview!(n.conn.id, 'processes') }]
+                : []),
+              { separator: true } as MenuItem,
+            ]
+          : []),
         { label: t('explorer.ctxUseConn'), onSelect: () => props.onUseConnection(n.conn.id, firstScope) },
         { label: t('explorer.ctxRefreshDbs'), onSelect: () => props.onRefreshDbs(n.conn.id) },
         ...(canCreateDb && props.onCreateContainer
@@ -1259,6 +1290,18 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
     } else if (n.kind === 'db' && n.db && n.conn.dialect === 'redis') {
       items = [
         { label: t('explorer.ctxSetCurrentDb'), onSelect: () => props.onUseConnection(n.conn.id, n.db!) },
+        ...(props.onInspectContainer
+          ? [
+              {
+                label: t('explorer.ctxRedisDbDetails'),
+                onSelect: () => props.onInspectContainer!(n.conn.id, { catalog: n.db!, kind: 'database', name: n.db! }),
+              },
+            ]
+          : []),
+        ...(props.onOverview
+          ? [{ label: t('explorer.ctxServerOverview'), onSelect: () => props.onOverview!(n.conn.id, 'databases') }]
+          : []),
+        { separator: true },
         {
           label: t('explorer.ctxRedisSearchInDb', { db: n.db }),
           onSelect: () => {
@@ -1939,6 +1982,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
                       ? () => props.onScanRedisPrefix?.(n.conn.id, n.db!, n.redisSearchFolder!.scanPattern)
                       : undefined
                 }
+                onOpenConnOverview={n.kind === 'conn' && props.onOverview ? () => props.onOverview!(n.conn.id, 'overview') : undefined}
                 onContextMenu={(e) => openMenu(e, n)}
               />
             );
@@ -2038,10 +2082,11 @@ interface TreeRowProps {
   onClick: () => void;
   onDoubleClick: () => void;
   onScanFolder?: () => void;
+  onOpenConnOverview?: () => void;
   onContextMenu: (e: ReactMouseEvent) => void;
 }
 
-function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleClick, onScanFolder, onContextMenu }: TreeRowProps) {
+function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleClick, onScanFolder, onOpenConnOverview, onContextMenu }: TreeRowProps) {
   const pad = 4 + n.depth * 12 + (n.expandable ? 0 : 18);
   const g = n.group;
   if (n.kind === 'envGroup' && n.envTag) {
@@ -2185,6 +2230,20 @@ function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleCli
             {!n.inEnvGroup && !isConnAlertEnv && <span className="conn-pill-dot" />}
             <span>{connPillLabel}</span>
           </span>
+          {onOpenConnOverview && (
+            <button
+              type="button"
+              className="tree-conn-info-btn"
+              title={t('explorer.connOverviewBtnTitle')}
+              aria-label={t('explorer.connOverviewBtnTitle')}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenConnOverview();
+              }}
+            >
+              <Icon name="info" size={12} />
+            </button>
+          )}
           <span className="conn-lock-slot" aria-hidden="true">
             {n.conn.readOnly && <Icon name="lock" size={12} />}
           </span>

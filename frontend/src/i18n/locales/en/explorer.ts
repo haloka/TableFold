@@ -239,4 +239,13 @@ export const explorer = {
   redisSearchScanNextBtn: 'Scan Next Batch →',
   redisSearchEmptyDone: 'Full {db} scanned — 0 matching keys',
   redisSearchEmptyMore: '0 hits in current batch ({scanned} scanned) — continue scanning',
+  ctxServerOverview: 'Server Status & Overview',
+  ctxVariables: 'Variables & Parameters',
+  ctxSessions: 'Active Sessions & Processes',
+  ctxRedisDbDetails: 'Inspect DB & Keyspace Stats',
+  detailOpenFullStatsBtn: 'Open Full Stats Tab ↗',
+  detailKpiKeys: 'Keys',
+  detailKpiExpires: 'With TTL',
+  detailKpiAvgTtl: 'Avg TTL',
+  connOverviewBtnTitle: 'Open Server Status & Overview',
 } as const;

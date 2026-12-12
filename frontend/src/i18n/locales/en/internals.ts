@@ -248,4 +248,8 @@ export const internals = {
   healthRedisFragSummary: 'mem_fragmentation_ratio=1.14 (healthy 1.0–1.5 range)',
   healthRedisPersTitle: 'RDB / AOF Persistence',
   healthRedisPersSummary: 'RDB and AOF background persistence statuses are healthy (ok)',
+  colSessionVal: 'Session',
+  colGlobalVal: 'Global',
+  onlySessionDiffLabel: 'Only Session ≠ Global ({count})',
+  sessionOverrideBadge: 'Session override',
 } as const;

@@ -82,4 +82,7 @@ export const shell = {
   ctxCloseCleanTabs: '关闭所有未修改标签',
   savedBadgeLibrary: '已保存到 SQL 资产库',
   savedBadgeFile: '已关联文件：{path}',
+  engineOverviewTitle: '{version} — 点击打开服务器状态与概览',
+  statusVersionOverviewTitle: '点击打开服务器状态与概览',
+  tabKindOverview: '服务器概览',
 } as const satisfies Record<keyof typeof enShell, string>;

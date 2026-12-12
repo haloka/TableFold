@@ -241,4 +241,13 @@ export const explorer = {
   redisSearchScanNextBtn: '继续扫描下一批 →',
   redisSearchEmptyDone: '已扫完 {db} 全库，未找到匹配 Key',
   redisSearchEmptyMore: '本批未命中（已扫 {scanned}）— 可继续向后扫描',
+  ctxServerOverview: '服务器状态与概览',
+  ctxVariables: '变量与系统参数',
+  ctxSessions: '活跃会话与进程',
+  ctxRedisDbDetails: '查看库详情与键值统计',
+  detailOpenFullStatsBtn: '在完整标签页中打开统计 ↗',
+  detailKpiKeys: 'Keys 数量',
+  detailKpiExpires: '已设 TTL',
+  detailKpiAvgTtl: '平均 TTL',
+  connOverviewBtnTitle: '打开服务器状态与概览',
 } as const satisfies Record<keyof typeof enExplorer, string>;

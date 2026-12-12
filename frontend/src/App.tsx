@@ -22,6 +22,7 @@ import { SchemaDiffView } from './components/SchemaDiffView';
 import { TableDesignerView } from './components/TableDesignerView';
 import { TransferView } from './components/TransferView';
 import { AuditLogView } from './components/AuditLogView';
+import { ServerOverviewView } from './components/ServerOverviewView';
 import { MongoPipelineStudio } from './components/MongoPipelineStudio';
 import { JobCenter } from './components/JobCenter';
 import { CreateRedisKeyModal, type RedisMutationAction } from './components/RedisWorkbench';
@@ -96,6 +97,7 @@ import type {
   InspectTarget,
   Job,
   Message,
+  OverviewSubTab,
   PendingEdit,
   PendingUndoAction,
   QueryRunState,
@@ -150,6 +152,7 @@ function initialDocs(): Doc[] {
   if (stored.length) return stored;
   const demoSql = makeDemoSql();
   return [
+    { id: 'ov1', kind: 'overview', title: 'prod-mysql-01', connId: 'prod-mysql-01', db: 'app_db', sql: '', savedSql: '', overviewSubTab: 'overview' },
     { id: 'q1', kind: 'query', title: getT()('app.demoDocTitle1'), connId: 'prod-mysql-01', db: 'app_db', sql: demoSql, savedSql: demoSql, limit: 200, txMode: 'auto' },
     { id: 'q2', kind: 'query', title: 'Query 2', connId: 'staging-pg', db: 'app', sql: DEMO_SQL_2, savedSql: DEMO_SQL_2, limit: 200, txMode: 'auto' },
   ];
@@ -314,12 +317,18 @@ export default function App() {
   const [mutedDriftDbs, setMutedDriftDbs] = useState<string[]>(() => load('tf.drift.muted', []));
   const [diffTarget, setDiffTarget] = useState<{ connId: string; connName: string; db: string } | null>(null);
   const [redisKeyspace, setRedisKeyspace] = useState<Record<string, Record<string, number>>>({});
+  const [dbSizesByConn, setDbSizesByConn] = useState<Record<string, Record<string, number>>>({});
   const [createRedisKeyTarget, setCreateRedisKeyTarget] = useState<{ connId: string; db: string; initialPrefix?: string } | null>(null);
   const [redisScanBackByDoc, setRedisScanBackByDoc] = useState<Record<string, { sql: string; outcome: ExecOutcome; editorCollapsed?: boolean }>>({});
   const [docs, setDocs] = useState<Doc[]>(initialDocs);
   const docsRef = useRef(docs);
   docsRef.current = docs;
-  const [activeId, setActiveId] = useState<string>(() => load('tf.active', 'q1'));
+  const [activeId, setActiveId] = useState<string>(() => {
+    const storedActive = load<string>('tf.active', '');
+    if (storedActive) return storedActive;
+    const storedDocs = load<Doc[]>('tf.docs', []);
+    return storedDocs.length > 0 ? storedDocs[0].id : 'ov1';
+  });
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
   const [runs, setRuns] = useState<Record<string, QueryRunState>>({});
@@ -511,6 +520,22 @@ export default function App() {
       const list = await listConnections();
       setRealProfiles(list);
       if (list.length > 0) {
+        const first = list[0];
+        const firstScope =
+          first.dialect === 'postgres'
+            ? splitPgScope('', first.database || first.databases?.[0] || 'postgres', first.databases).canonical
+            : first.database || first.databases?.[0] || (first.dialect === 'sqlite' ? 'main' : first.dialect === 'redis' ? 'db0' : '');
+        setDocs((prev) => {
+          let changed = false;
+          const next = prev.map((d) => {
+            if (d.kind === 'overview' && !list.some((p) => p.id === d.connId)) {
+              changed = true;
+              return { ...d, connId: first.id, db: firstScope, title: first.name };
+            }
+            return d;
+          });
+          return changed ? next : prev;
+        });
         const hist = await listQueryHistoryBackend(200).catch(() => []);
         if (hist.length > 0) setHistory(hist);
         void refreshSavedRulePacks();
@@ -1252,6 +1277,7 @@ export default function App() {
 
   const toolDocTitle = useCallback(
     (kind: Doc['kind'], connName: string, inspectTarget?: InspectTarget, table?: string): string | null => {
+      if (kind === 'overview') return connName;
       if (kind === 'rules') return t('app.toolTitleRules', { conn: connName });
       if (kind === 'capacity') return t('app.toolTitleCapacity', { conn: connName });
       if (kind === 'monitor') return t('app.toolTitleMonitor', { conn: connName });
@@ -1431,6 +1457,47 @@ export default function App() {
     const title = toolDocTitle(kind, c.name) ?? c.name;
     openDoc({ kind, title, connId: cid, db: resolvedDb });
   };
+
+  const openOverview = (connId?: string, subTab?: OverviewSubTab) => {
+    const cid = connId ?? doc.connId;
+    const c = connById(cid);
+    const resolvedDb = normalizeConnScope(c, cid === doc.connId && doc.db ? doc.db : (c.databases[0] ?? ''));
+    const existing = docsRef.current.find((d) => d.kind === 'overview' && d.connId === cid);
+    if (existing) {
+      if (subTab) {
+        patchDoc(existing.id, (d) => ({
+          ...d,
+          overviewSubTab: subTab,
+          overviewSubTabSeq: Date.now(),
+          db: resolvedDb || d.db,
+        }));
+      }
+      setActiveId(existing.id);
+      return;
+    }
+    openDoc({
+      kind: 'overview',
+      title: c.name,
+      connId: cid,
+      db: resolvedDb,
+      overviewSubTab: subTab ?? 'overview',
+      overviewSubTabSeq: Date.now(),
+    });
+  };
+
+  const firstOpenHandledRef = useRef(false);
+  useEffect(() => {
+    if (firstOpenHandledRef.current) return;
+    firstOpenHandledRef.current = true;
+    const seen = load<boolean>('tf.overview.seenFirstOpen', false);
+    if (!seen) {
+      save('tf.overview.seenFirstOpen', true);
+      if (doc.kind !== 'overview') {
+        openOverview(doc.connId, 'overview');
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openInspector = (target?: InspectTarget, connId?: string, targetDb?: string) => {
     const cid = connId ?? doc.connId;
@@ -3055,7 +3122,7 @@ export default function App() {
     else if (e.key === 'F5' || (mod && k === 'e')) runQuery('all');
     else if (mod && k === 'r') patchDoc(doc.id, (d) => ({ ...d, resultsHidden: !(d.resultsHidden ?? false) }));
     else if (mod && k === 'l') void explain('estimate');
-    else if (mod && k === 'm') {
+    else if (mod && !e.shiftKey && k === 'm') {
       const next = !docIncludePlan;
       patchDoc(doc.id, (d) => ({ ...d, includePlan: next }));
       notify(next ? t('app.includePlanEnabled') : t('app.includePlanDisabled'));
@@ -3067,6 +3134,8 @@ export default function App() {
     else if (e.altKey && (e.key === 'Pause' || e.key === 'Cancel')) stop();
     else if ((mod && k === 'i' && !e.shiftKey) || (e.altKey && e.key === 'F1')) describeAtCursor();
     else if (mod && e.shiftKey && k === 'i') openSchemaDiff();
+    else if (mod && e.shiftKey && k === 'o') openOverview();
+    else if (mod && e.shiftKey && k === 'm') openSingleton('monitor');
     else return false;
     return true;
   };
@@ -3189,6 +3258,7 @@ export default function App() {
     { id: 'lang-system', label: t('app.cmdLangSystem'), run: () => setPreference('system') },
     { id: 'lang-en', label: t('app.cmdLangEn'), run: () => setPreference('en') },
     { id: 'lang-zh', label: t('app.cmdLangZh'), run: () => setPreference('zh-CN') },
+    { id: 'overview', label: t('app.cmdServerOverview'), kbd: 'Ctrl+Shift+O', run: () => openOverview() },
     { id: 'rules', label: t('app.cmdOpenRules'), run: () => openSingleton('rules') },
     { id: 'inspector', label: t('app.cmdOpenInspector'), kbd: 'Ctrl+I', run: () => describeAtCursor() },
     { id: 'shard-drift', label: t('app.cmdShardDrift'), run: () => openInspector({ catalog: doc.db, namespace: doc.db, kind: 'table', name: groups[0]?.templateName || '', tab: 'drift' }) },
@@ -3280,6 +3350,7 @@ export default function App() {
         onSetZoom={desktopRuntime ? (pct) => setUiZoom(pct, false) : undefined}
         onHistory={() => setSide((s) => (s === 'history' ? null : 'history'))}
         onInternals={() => openSingleton('internals')}
+        onOpenOverview={() => openOverview()}
       />
       <div className="body">
         <ActivityRail
@@ -3319,6 +3390,7 @@ export default function App() {
                   loadingPgDbs={loadingPgDbs}
                   driftByDb={driftByDb}
                   redisKeyspace={redisKeyspace}
+                  dbSizesByConn={dbSizesByConn}
                   rowHeight={26}
                   reveal={reveal}
                   onUseConnection={(connId, db) => switchDocContext(doc.id, connId, db)}
@@ -3366,6 +3438,7 @@ export default function App() {
                   onInsert={insertText}
                   onCopy={(txt) => copyText(txt).then(() => notify(t('app.copiedToast', { what: txt })))}
                   onCapacity={(cid, targetDb) => openSingleton('capacity', cid, targetDb)}
+                  onOverview={(cid, subTab) => openOverview(cid, subTab)}
                   onRules={(cid, targetDb) => openSingleton('rules', cid, targetDb)}
                   onRefresh={() => void handleSyncCatalog()}
                 />
@@ -3840,6 +3913,36 @@ export default function App() {
             })()}
           </div>
 
+          {doc.kind === 'overview' && (
+            <ServerOverviewView
+              key={`${doc.id}:${doc.connId}`}
+              conn={conn}
+              connections={connections}
+              db={doc.db}
+              initialSubTab={doc.overviewSubTab}
+              initialSubTabSeq={doc.overviewSubTabSeq}
+              onSubTabChange={(nextTab) =>
+                patchDoc(doc.id, (d) => (d.overviewSubTab === nextTab ? d : { ...d, overviewSubTab: nextTab }))
+              }
+              demoMode={demoMode}
+              capabilities={capabilitiesByConn[doc.connId]}
+              onPickDb={(nextDb) => switchDocContext(doc.id, doc.connId, nextDb)}
+              onScanRedisDb={(targetDb) => scanRedisPrefix(doc.connId, targetDb, '*')}
+              onInspectDb={(path) => setContainerDetailTarget({ connId: doc.connId, path })}
+              onOpenCapacity={(targetDb) => openSingleton('capacity', doc.connId, targetDb)}
+              onOpenInternals={() => openSingleton('internals', doc.connId)}
+              onOpenSql={(sql, title, runNow) => {
+                const id = openDoc({ title, sql, connId: doc.connId, db: doc.db });
+                if (runNow) setAutoRun(id);
+              }}
+              onOpenAudit={() => openAudit()}
+              onCopy={(text, what) => copyText(text).then(() => notify(what))}
+              onJobTrack={trackJob}
+              onDatabasesLoaded={(cid, sizes) =>
+                setDbSizesByConn((prev) => ({ ...prev, [cid]: { ...(prev[cid] ?? {}), ...sizes } }))
+              }
+            />
+          )}
           {doc.kind === 'inspector' && (
             <InspectorView
               key={`${doc.id}:${doc.connId}:${doc.db}`}
@@ -4004,6 +4107,7 @@ export default function App() {
         totalJobs={jobs.length}
         jobsOpen={jobsOpen}
         onToggleJobs={() => setJobsOpen((v) => !v)}
+        onOpenOverview={() => openOverview()}
       />
       {jobsOpen && (
         <JobCenter
@@ -4195,6 +4299,7 @@ export default function App() {
             openDesigner({ connId: containerDetailTarget.connId, db: scopeDb, table: '', mode: 'create' })
           }
           onOpenCapacity={(scopeDb) => openSingleton('capacity', containerDetailTarget.connId, scopeDb)}
+          onOpenOverview={() => openOverview(containerDetailTarget.connId, 'databases')}
           onClose={() => setContainerDetailTarget(null)}
         />
       )}

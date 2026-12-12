@@ -192,6 +192,28 @@ const PATHS = {
       <path d="M3.5 6v6.5h2.5M3.5 9.2h2.5M8 9.2h5.5M8 12.5h5.5" />
     </>
   ),
+  info: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 7.2v4.3M8 4.8h.01" />
+    </>
+  ),
+  cpu: (
+    <>
+      <rect x="4" y="4" width="8" height="8" rx="1.2" />
+      <path d="M6 1.8v2.2M10 1.8v2.2M6 12v2.2M10 12v2.2M1.8 6H4M1.8 10H4M12 6h2.2M12 10h2.2" />
+    </>
+  ),
+  zap: <path d="M9 1.8L3.2 9H8l-1 5.2L12.8 7H8l1-5.2z" />,
+  barChart: (
+    <>
+      <path d="M2.5 13.5h11" />
+      <rect x="3.5" y="7.5" width="2.2" height="6" rx="0.5" />
+      <rect x="6.9" y="3.5" width="2.2" height="10" rx="0.5" />
+      <rect x="10.3" y="5.5" width="2.2" height="8" rx="0.5" />
+    </>
+  ),
+  arrowUpRight: <path d="M4.5 11.5l7-7M5.5 4.5h6v6" />,
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof PATHS;

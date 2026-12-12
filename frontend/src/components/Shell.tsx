@@ -39,6 +39,7 @@ interface TopBarProps {
   onSetZoom?: (pct: number) => void;
   onHistory: () => void;
   onInternals?: () => void;
+  onOpenOverview?: () => void;
 }
 
 const ZOOM_PRESETS = [80, 90, 100, 110, 115, 125, 135, 150] as const;
@@ -194,10 +195,16 @@ export function TopBar(p: TopBarProps) {
         </span>
         <Icon name="chevronDown" size={14} />
       </button>
-      <span className={`engine-pill eng-${p.conn.dialect}`} title={p.conn.serverVersion || dialectLabel}>
+      <button
+        type="button"
+        className={`engine-pill eng-${p.conn.dialect}`}
+        title={t('shell.engineOverviewTitle', { version: p.conn.serverVersion || dialectLabel })}
+        onClick={p.onOpenOverview}
+        style={{ cursor: p.onOpenOverview ? 'pointer' : undefined }}
+      >
         <span className="eng-dot" />
         <span>{dialectLabel}</span>
-      </span>
+      </button>
       <button
         className="db-btn"
         onClick={dbMenu}
@@ -362,23 +369,25 @@ interface DocTabsProps {
 }
 
 const docIcon = (d: Doc): IconName =>
-  d.kind === 'capacity'
-    ? 'pie'
-    : d.kind === 'monitor'
-      ? 'activity'
-      : d.kind === 'inspector'
-        ? 'layers'
-        : d.kind === 'internals'
-          ? 'sliders'
-          : d.kind === 'schema-diff'
-            ? 'columns'
-            : d.kind === 'designer'
-              ? 'pencil'
-              : d.kind === 'transfer'
-                ? 'download'
-                : d.kind === 'audit'
-                  ? 'shield'
-                  : 'route';
+  d.kind === 'overview'
+    ? 'info'
+    : d.kind === 'capacity'
+      ? 'pie'
+      : d.kind === 'monitor'
+        ? 'activity'
+        : d.kind === 'inspector'
+          ? 'layers'
+          : d.kind === 'internals'
+            ? 'sliders'
+            : d.kind === 'schema-diff'
+              ? 'columns'
+              : d.kind === 'designer'
+                ? 'pencil'
+                : d.kind === 'transfer'
+                  ? 'download'
+                  : d.kind === 'audit'
+                    ? 'shield'
+                    : 'route';
 const isDirty = (d: Doc, dirtyDocIds?: ReadonlySet<string>) =>
   (d.kind === 'query' && d.sql !== d.savedSql) || Boolean(dirtyDocIds?.has(d.id));
 
@@ -468,7 +477,7 @@ export function DocTabs({
           const active = d.id === activeId;
           const dirty = isDirty(d, dirtyDocIds);
           const iconName = docIcon(d);
-          const showDb = d.kind !== 'monitor' && Boolean(d.db);
+          const showDb = d.kind !== 'monitor' && d.kind !== 'overview' && Boolean(d.db);
           const displayTitle =
             d.kind === 'query' && conn.dialect === 'redis' && d.title.includes(':') && !d.title.startsWith('SCAN ')
               ? formatRedisTabKey(d.title, 28)
@@ -553,6 +562,7 @@ export function DocTabs({
                 </span>
               )}
               {showDb && <span className="db">{d.db}</span>}
+              {d.kind === 'overview' && <span className="db">{t('shell.tabKindOverview')}</span>}
               {dirty && <span className="dirty" title={t('shell.unsavedChanges')} />}
               <button
                 className="close"
@@ -783,6 +793,7 @@ interface StatusBarProps {
   totalJobs: number;
   jobsOpen: boolean;
   onToggleJobs: () => void;
+  onOpenOverview?: () => void;
 }
 
 const fmt = (n: number, locale: string) => n.toLocaleString(locale, { maximumFractionDigits: 2 });
@@ -802,6 +813,7 @@ export function StatusBar({
   totalJobs,
   jobsOpen,
   onToggleJobs,
+  onOpenOverview,
 }: StatusBarProps) {
   const { locale, t } = useI18n();
   return (
@@ -810,7 +822,14 @@ export function StatusBar({
         <span className="env-dot" />
         {conn.env} · {conn.name}
       </span>
-      <span className="sb-trunc sb-optional-sm">{conn.serverVersion || conn.dialect.toUpperCase()}</span>
+      <span
+        className="sb-trunc sb-optional-sm"
+        onClick={onOpenOverview}
+        title={onOpenOverview ? t('shell.statusVersionOverviewTitle') : undefined}
+        style={onOpenOverview ? { cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: 2 } : undefined}
+      >
+        {conn.serverVersion || conn.dialect.toUpperCase()}
+      </span>
       <span className="sb-trunc">{db}</span>
       {conn.readOnly && <span>{t('shell.statusReadOnly')}</span>}
       {conn.dialect !== 'redis' && conn.dialect !== 'mongodb' && (

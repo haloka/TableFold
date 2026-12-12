@@ -24,6 +24,8 @@ interface MonitorViewProps {
   db?: string;
   demoMode: boolean;
   capabilities?: CapabilityManifest;
+  embeddedMode?: 'sessions';
+  onSessionsCountChange?: (count: number) => void;
   onCopy: (text: string, what: string) => void;
   onOpenSql?: (sql: string, title: string, autoRun?: boolean) => void;
 }
@@ -472,7 +474,7 @@ function LockTreeBranch({
   );
 }
 
-export function MonitorView({ conn, db, demoMode, capabilities, onCopy, onOpenSql }: MonitorViewProps) {
+export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, onSessionsCountChange, onCopy, onOpenSql }: MonitorViewProps) {
   const { t, locale } = useI18n();
   const [subTab, setSubTab] = useState<'sessions' | 'locks' | 'topsql' | 'deadlock'>('sessions');
   const [snap, setSnap] = useState<MonitorSnapshot | null>(() => (demoMode ? buildDemoMonitor(conn) : null));
@@ -503,11 +505,15 @@ export function MonitorView({ conn, db, demoMode, capabilities, onCopy, onOpenSq
 
   const loadSessions = useCallback(async () => {
     if (demoMode) {
-      setSnap(buildDemoMonitor(conn));
+      const next = buildDemoMonitor(conn);
+      setSnap(next);
+      onSessionsCountChange?.(next.sessions?.length ?? 0);
       return;
     }
-    setSnap(await collectMonitor(conn.id));
-  }, [conn, demoMode, locale]);
+    const next = await collectMonitor(conn.id);
+    setSnap(next);
+    onSessionsCountChange?.(next.sessions?.length ?? 0);
+  }, [conn, demoMode, locale, onSessionsCountChange]);
 
   const loadLockGraph = useCallback(async () => {
     if (demoMode) {
@@ -616,76 +622,78 @@ export function MonitorView({ conn, db, demoMode, capabilities, onCopy, onOpenSq
   const longTx = (snap?.sessions ?? []).filter((s) => (s.txAgeSec ?? 0) >= 30).length;
 
   return (
-    <div className="doc-page">
-      <section className="card">
-        <div className="card-head">
-          <div>
-            <h2 className="card-title">{t('monitor.title', { name: conn.name })}</h2>
-            <div className="card-sub">
-              {t('monitor.subReadOnlyPrefix')}
-              {conn.dialect === 'postgres'
-                ? t('monitor.subDescPg')
-                : conn.dialect === 'mongodb'
-                  ? t('monitor.subDescMongo')
-                  : conn.dialect === 'redis'
-                    ? t('monitor.subDescRedis')
-                    : conn.dialect === 'sqlite'
-                      ? t('monitor.subDescSqlite')
-                      : t('monitor.subDescMysql')}
-              {t('monitor.subTerminationSuffix')}
+    <div className={embeddedMode === 'sessions' ? '' : 'doc-page'} style={embeddedMode === 'sessions' ? { display: 'flex', flexDirection: 'column', gap: 12 } : undefined}>
+      {embeddedMode !== 'sessions' && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">{t('monitor.title', { name: conn.name })}</h2>
+              <div className="card-sub">
+                {t('monitor.subReadOnlyPrefix')}
+                {conn.dialect === 'postgres'
+                  ? t('monitor.subDescPg')
+                  : conn.dialect === 'mongodb'
+                    ? t('monitor.subDescMongo')
+                    : conn.dialect === 'redis'
+                      ? t('monitor.subDescRedis')
+                      : conn.dialect === 'sqlite'
+                        ? t('monitor.subDescSqlite')
+                        : t('monitor.subDescMysql')}
+                {t('monitor.subTerminationSuffix')}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button className="btn" onClick={() => void refreshActiveTab()} disabled={loading}>
+                <Icon name="refresh" size={14} />
+                {loading ? t('monitor.samplingBtn') : t('monitor.refreshBtn')}
+              </button>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button className="btn" onClick={() => void refreshActiveTab()} disabled={loading}>
-              <Icon name="refresh" size={14} />
-              {loading ? t('monitor.samplingBtn') : t('monitor.refreshBtn')}
-            </button>
-          </div>
-        </div>
 
-        <div className="subtabs" role="tablist" style={{ marginTop: 8 }}>
-          <button className={`subtab ${subTab === 'sessions' ? 'active' : ''}`} onClick={() => setSubTab('sessions')}>
-            {isRedis ? t('monitor.tabRedisClients', { count: snap?.sessions?.length ?? 0 }) : t('monitor.tabSessions', { count: snap?.sessions?.length ?? 0 })}
-          </button>
-          {!isRedis && (
-            <button
-              className={`subtab ${subTab === 'locks' ? 'active' : ''} ${conn.dialect === 'sqlite' ? 'disabled' : ''}`}
-              onClick={() => setSubTab('locks')}
-              title={lockCap?.reason || ''}
-            >
-              {t('monitor.tabLocks')} {(lockGraph?.totalWaiters ?? snap?.locks?.length ?? 0) > 0 ? `(${lockGraph?.totalWaiters ?? snap?.locks?.length ?? 0})` : ''}
+          <div className="subtabs" role="tablist" style={{ marginTop: 8 }}>
+            <button className={`subtab ${subTab === 'sessions' ? 'active' : ''}`} onClick={() => setSubTab('sessions')}>
+              {isRedis ? t('monitor.tabRedisClients', { count: snap?.sessions?.length ?? 0 }) : t('monitor.tabSessions', { count: snap?.sessions?.length ?? 0 })}
             </button>
-          )}
-          <button
-            className={`subtab ${subTab === 'topsql' ? 'active' : ''} ${conn.dialect === 'sqlite' ? 'disabled' : ''}`}
-            disabled={conn.dialect === 'sqlite'}
-            title={slowCap?.reason || (conn.dialect === 'sqlite' ? t('monitor.sqliteNoTopSqlTitle') : '')}
-            onClick={() => setSubTab('topsql')}
-          >
-            {isRedis ? t('monitor.tabRedisSlowlog') : t('monitor.tabTopSql')} {slowCap?.level === 'partial' ? '⚠' : ''}
-          </button>
-          {!isRedis && (
+            {!isRedis && (
+              <button
+                className={`subtab ${subTab === 'locks' ? 'active' : ''} ${conn.dialect === 'sqlite' ? 'disabled' : ''}`}
+                onClick={() => setSubTab('locks')}
+                title={lockCap?.reason || ''}
+              >
+                {t('monitor.tabLocks')} {(lockGraph?.totalWaiters ?? snap?.locks?.length ?? 0) > 0 ? `(${lockGraph?.totalWaiters ?? snap?.locks?.length ?? 0})` : ''}
+              </button>
+            )}
             <button
-              className={`subtab ${subTab === 'deadlock' ? 'active' : ''} ${!deadlockAvailable ? 'disabled' : ''}`}
-              disabled={!deadlockAvailable}
-              title={!isMySQL ? t('monitor.deadlockMysqlOnlyTitle') : ''}
-              onClick={() => setSubTab('deadlock')}
+              className={`subtab ${subTab === 'topsql' ? 'active' : ''} ${conn.dialect === 'sqlite' ? 'disabled' : ''}`}
+              disabled={conn.dialect === 'sqlite'}
+              title={slowCap?.reason || (conn.dialect === 'sqlite' ? t('monitor.sqliteNoTopSqlTitle') : '')}
+              onClick={() => setSubTab('topsql')}
             >
-              {t('monitor.tabDeadlock')} {!isMySQL ? t('monitor.deadlockMysqlOnlyBadge') : ''}
+              {isRedis ? t('monitor.tabRedisSlowlog') : t('monitor.tabTopSql')} {slowCap?.level === 'partial' ? '⚠' : ''}
             </button>
-          )}
-        </div>
-
-        {err && (
-          <div className="notice error" style={{ marginTop: 10 }}>
-            <Icon name="error" size={14} />
-            {err}
+            {!isRedis && (
+              <button
+                className={`subtab ${subTab === 'deadlock' ? 'active' : ''} ${!deadlockAvailable ? 'disabled' : ''}`}
+                disabled={!deadlockAvailable}
+                title={!isMySQL ? t('monitor.deadlockMysqlOnlyTitle') : ''}
+                onClick={() => setSubTab('deadlock')}
+              >
+                {t('monitor.tabDeadlock')} {!isMySQL ? t('monitor.deadlockMysqlOnlyBadge') : ''}
+              </button>
+            )}
           </div>
-        )}
-      </section>
+        </section>
+      )}
+
+      {err && (
+        <div className="notice error" style={embeddedMode === 'sessions' ? undefined : { marginTop: -4 }}>
+          <Icon name="error" size={14} />
+          {err}
+        </div>
+      )}
 
       {/* SubTab 1 */}
-      {subTab === 'sessions' && (
+      {(embeddedMode === 'sessions' || subTab === 'sessions') && (
         <>
           <section className="card">
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
@@ -741,6 +749,12 @@ export function MonitorView({ conn, db, demoMode, capabilities, onCopy, onOpenSq
           <section className="card">
             <div className="card-head">
               <h2 className="card-title">{t('monitor.sessListTitle', { count: sessions.length })}</h2>
+              {embeddedMode === 'sessions' && (
+                <button className="btn sm" onClick={() => void refreshActiveTab()} disabled={loading}>
+                  <Icon name="refresh" size={13} />
+                  {loading ? t('monitor.samplingBtn') : t('monitor.refreshBtn')}
+                </button>
+              )}
             </div>
             <table className="table">
               <thead>
