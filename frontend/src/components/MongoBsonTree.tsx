@@ -112,16 +112,41 @@ function decodeEjsonNode(val: unknown): DecodedEjson {
 
 function buildNewEjsonValue(rawInput: string, targetType: string): string {
   const t = rawInput.trim();
-  if (targetType === 'Null' || t === 'null') return 'null';
+  if (targetType === 'Null') return 'null';
   if (targetType === 'Boolean') return t.toLowerCase() === 'true' ? 'true' : 'false';
   if (targetType === 'Int32') return JSON.stringify({ $numberInt: String(parseInt(t, 10) || 0) });
-  if (targetType === 'Int64') return JSON.stringify({ $numberLong: t });
-  if (targetType === 'Decimal128') return JSON.stringify({ $numberDecimal: t });
-  if (targetType === 'Double') return JSON.stringify({ $numberDouble: t.includes('.') ? t : `${t}.0` });
+  if (targetType === 'Int64') return JSON.stringify({ $numberLong: /^-?\d+$/.test(t) ? t : '0' });
+  if (targetType === 'Decimal128') return JSON.stringify({ $numberDecimal: t !== '' && !Number.isNaN(Number(t)) ? t : '0' });
+  if (targetType === 'Double') {
+    const numStr = t !== '' && Number.isFinite(Number(t)) ? t : '0.0';
+    return JSON.stringify({ $numberDouble: numStr.includes('.') ? numStr : `${numStr}.0` });
+  }
   if (targetType === 'ObjectId') return JSON.stringify({ $oid: t.replace(/^"|"$/g, '') });
   if (targetType === 'Date') {
     const ms = Date.parse(t.replace(/^"|"$/g, ''));
     return JSON.stringify({ $date: { $numberLong: String(Number.isFinite(ms) ? ms : Date.now()) } });
+  }
+  if (targetType === 'Object') {
+    if (t) {
+      try {
+        const parsed = JSON.parse(t) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return JSON.stringify(parsed);
+      } catch {
+        // fallback to empty object
+      }
+    }
+    return '{}';
+  }
+  if (targetType === 'Array') {
+    if (t) {
+      try {
+        const parsed = JSON.parse(t) as unknown;
+        if (Array.isArray(parsed)) return JSON.stringify(parsed);
+      } catch {
+        // fallback to empty array
+      }
+    }
+    return '[]';
   }
   // String default
   const unquoted = t.startsWith('"') && t.endsWith('"') && t.length >= 2 ? t.slice(1, -1) : t;
@@ -364,6 +389,8 @@ function TreeNodeRow({ docIndex, docIdEjson, fieldKey, pathSegments, value, dept
             <option value="Boolean">Boolean</option>
             <option value="Date">Date</option>
             <option value="ObjectId">ObjectId</option>
+            <option value="Object">Object {'{}'}</option>
+            <option value="Array">Array {'[]'}</option>
             <option value="Null">Null</option>
           </select>
           <input
@@ -506,6 +533,8 @@ export function MongoBsonTree({ docsEjson, readOnly, onEditField, onCopy }: Mong
                   <option value="Boolean">Boolean</option>
                   <option value="Date">Date</option>
                   <option value="ObjectId">ObjectId</option>
+                  <option value="Object">Object {'{}'}</option>
+                  <option value="Array">Array {'[]'}</option>
                   <option value="Null">Null</option>
                 </select>
                 <input

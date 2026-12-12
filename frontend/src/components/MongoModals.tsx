@@ -388,8 +388,11 @@ export function MongoCreateIndexModal({
     setErr(null);
     setBusy(true);
     try {
+      const validKeys = keys
+        .filter((k) => k.field.trim() !== '')
+        .map((k) => ({ field: k.field.trim(), direction: k.direction }));
       const spec: MongoCreateIndexSpec = {
-        keys: keys.map((k) => ({ field: k.field.trim(), direction: k.direction })),
+        keys: validKeys,
         name: indexName.trim() || undefined,
         unique,
         sparse,
@@ -503,16 +506,52 @@ export function MongoCreateIndexModal({
                   <option value="2dsphere">{t('mongo.createIdxDirGeo')}</option>
                 </select>
                 {keys.length > 1 && (
-                  <button
-                    type="button"
-                    className="icon-btn sm"
-                    onClick={() => {
-                      setPlan(null);
-                      setKeys((prev) => prev.filter((_, i) => i !== idx));
-                    }}
-                  >
-                    <Icon name="x" size={12} />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      disabled={idx === 0}
+                      title={t('mongo.moveUpTitle')}
+                      onClick={() => {
+                        setPlan(null);
+                        setKeys((prev) => {
+                          if (idx <= 0) return prev;
+                          const copy = [...prev];
+                          [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                          return copy;
+                        });
+                      }}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      disabled={idx === keys.length - 1}
+                      title={t('mongo.moveDownTitle')}
+                      onClick={() => {
+                        setPlan(null);
+                        setKeys((prev) => {
+                          if (idx >= prev.length - 1) return prev;
+                          const copy = [...prev];
+                          [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
+                          return copy;
+                        });
+                      }}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      onClick={() => {
+                        setPlan(null);
+                        setKeys((prev) => prev.filter((_, i) => i !== idx));
+                      }}
+                    >
+                      <Icon name="x" size={12} />
+                    </button>
+                  </>
                 )}
               </div>
             ))}
@@ -550,7 +589,7 @@ export function MongoCreateIndexModal({
             </label>
           </div>
 
-          {ttlSec.trim() !== '' && keys.length !== 1 && (
+          {ttlSec.trim() !== '' && keys.filter((k) => k.field.trim() !== '').length !== 1 && (
             <div className="notice warn">
               <Icon name="warning" size={13} />
               <span>{t('mongo.createIdxTtlSingleKeyWarn')}</span>

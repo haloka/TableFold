@@ -134,12 +134,14 @@ func normalizeCodegenLang(lang string) string {
 }
 
 type codegenCtx struct {
-	lang        string
-	style       string
-	imports     map[string]bool
-	mappings    map[string]bool
-	warnings    []string
-	fallbackRaw bool
+	lang          string
+	style         string
+	imports       map[string]bool
+	mappings      map[string]bool
+	warnings      []string
+	fallbackRaw   bool
+	goNeedMustOID bool
+	goNeedMustDec bool
 }
 
 func (c *codegenCtx) addWarning(w string) {
@@ -994,6 +996,18 @@ func (c *codegenCtx) javaValue(val any) string {
 // ---------- Go (mongo-driver/v2) ----------
 
 func (c *codegenCtx) emitGo(cmd DocCommand, loc i18n.Locale) string {
+	body := c.emitGoBody(cmd, loc)
+	var pre strings.Builder
+	if c.goNeedMustOID {
+		pre.WriteString("mustObjectID := func(hex string) bson.ObjectID {\n    id, _ := bson.ObjectIDFromHex(hex)\n    return id\n}\n")
+	}
+	if c.goNeedMustDec {
+		pre.WriteString("mustDecimal128 := func(s string) bson.Decimal128 {\n    d, _ := bson.ParseDecimal128(s)\n    return d\n}\n")
+	}
+	return pre.String() + body
+}
+
+func (c *codegenCtx) emitGoBody(cmd DocCommand, loc i18n.Locale) string {
 	c.imports[`"context"`] = true
 	c.imports[`"go.mongodb.org/mongo-driver/v2/bson"`] = true
 	useRaw := c.style == "raw"
@@ -1006,6 +1020,10 @@ func (c *codegenCtx) emitGo(cmd DocCommand, loc i18n.Locale) string {
 		switch cmd.Op {
 		case "find", "findOne":
 			b.WriteString(fmt.Sprintf("var filter bson.D\n_ = bson.UnmarshalExtJSON([]byte(%q), false, &filter)\n", ejsonStringOrEmpty(cmd.Filter)))
+			if cmd.Op == "findOne" {
+				b.WriteString("var doc bson.M\nerr := coll.FindOne(ctx, filter).Decode(&doc)")
+				return b.String()
+			}
 			b.WriteString("cur, err := coll.Find(ctx, filter)\n")
 			return b.String()
 		}
@@ -1158,6 +1176,7 @@ func (c *codegenCtx) goValue(val any, indent int) string {
 	case float64:
 		return strconv.FormatFloat(v, 'g', -1, 64)
 	case bson.ObjectID:
+		c.goNeedMustOID = true
 		c.mappings["ObjectId → bson.ObjectIDFromHex"] = true
 		return fmt.Sprintf("mustObjectID(%q)", v.Hex())
 	case bson.DateTime:
@@ -1165,6 +1184,7 @@ func (c *codegenCtx) goValue(val any, indent int) string {
 		c.mappings["ISODate → bson.NewDateTimeFromTime"] = true
 		return fmt.Sprintf("bson.NewDateTimeFromTime(time.UnixMilli(%d).UTC())", int64(v))
 	case bson.Decimal128:
+		c.goNeedMustDec = true
 		c.mappings["NumberDecimal → bson.ParseDecimal128"] = true
 		return fmt.Sprintf("mustDecimal128(%q)", v.String())
 	case bson.Regex:
@@ -1274,7 +1294,8 @@ func (c *codegenCtx) emitNodeJS(cmd DocCommand, loc i18n.Locale) string {
 	default:
 		c.fallbackRaw = true
 		c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
-		return fmt.Sprintf("const res = await db.command(JSON.parse(%q));", ejsonStringOrEmpty(cmd.Command))
+		c.imports["const { EJSON } = require('bson');"] = true
+		return fmt.Sprintf("const res = await db.command(EJSON.parse(%q));", ejsonStringOrEmpty(cmd.Command))
 	}
 }
 

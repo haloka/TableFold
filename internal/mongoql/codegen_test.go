@@ -106,4 +106,17 @@ func TestGenerateDriverCode_ReviewRegressions(t *testing.T) {
 			t.Fatalf("pipeline update(%s) dropped UpdatePipeline stages:\n%s", lang, res.Code)
 		}
 	}
+
+	// 4. Go code with ObjectId & NumberDecimal defines self-contained local helpers, and raw findOne uses FindOne.
+	goHelpers, err := GenerateDriverCode("shop_mongo", `db.orders.find({ _id: ObjectId("675a10f2a1b2c3d4e5f60001"), amt: NumberDecimal("12.34") })`, "go", CodegenOptions{}, i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("go helpers codegen failed: %v", err)
+	}
+	if !strings.Contains(goHelpers.Code, "mustObjectID := func") || !strings.Contains(goHelpers.Code, "mustDecimal128 := func") {
+		t.Fatalf("expected mustObjectID and mustDecimal128 local definitions in Go output:\n%s", goHelpers.Code)
+	}
+	rawFindOne, err := GenerateDriverCode("shop_mongo", `db.orders.findOne({ status: "PAID" })`, "go", CodegenOptions{Style: "raw"}, i18n.LocaleEN)
+	if err != nil || !strings.Contains(rawFindOne.Code, "coll.FindOne(ctx, filter).Decode(&doc)") {
+		t.Fatalf("expected raw Go findOne to call coll.FindOne(...).Decode(&doc), got err=%v:\n%s", err, rawFindOne.Code)
+	}
 }

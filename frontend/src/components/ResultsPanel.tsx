@@ -254,12 +254,15 @@ function ejsonToShellLiteral(ejsonStr: string): string {
 
 function encodeMongoInputToEjson(rawInput: string, targetType: string): string {
   const t = rawInput.trim();
-  if (targetType === 'Null' || t === 'null') return 'null';
+  if (targetType === 'Null') return 'null';
   if (targetType === 'Boolean') return t.toLowerCase() === 'true' ? 'true' : 'false';
   if (targetType === 'Int32') return JSON.stringify({ $numberInt: String(parseInt(t, 10) || 0) });
-  if (targetType === 'Int64') return JSON.stringify({ $numberLong: t });
-  if (targetType === 'Decimal128') return JSON.stringify({ $numberDecimal: t });
-  if (targetType === 'Double') return JSON.stringify({ $numberDouble: t.includes('.') ? t : `${t}.0` });
+  if (targetType === 'Int64') return JSON.stringify({ $numberLong: /^-?\d+$/.test(t) ? t : '0' });
+  if (targetType === 'Decimal128') return JSON.stringify({ $numberDecimal: t !== '' && !Number.isNaN(Number(t)) ? t : '0' });
+  if (targetType === 'Double') {
+    const numStr = t !== '' && Number.isFinite(Number(t)) ? t : '0.0';
+    return JSON.stringify({ $numberDouble: numStr.includes('.') ? numStr : `${numStr}.0` });
+  }
   if (targetType === 'ObjectId') return JSON.stringify({ $oid: t.replace(/^"|"$/g, '') });
   if (targetType === 'Date') {
     const ms = Date.parse(t.replace(/^"|"$/g, ''));
