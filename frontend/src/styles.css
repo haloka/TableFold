@@ -633,7 +633,7 @@ kbd {
 .plan-card.hot { background: color-mix(in srgb, var(--warn-bg) 80%, var(--panel)); border-color: var(--warn-solid); }
 .plan-card.skewed { border-color: var(--warn-border); }
 .plan-card .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.plan-card .head code { font-size: 12px; color: var(--text-2); }
+.plan-card .head code { font-size: 12px; color: var(--text-2); word-break: break-word; overflow-wrap: anywhere; }
 .plan-card .time { margin-left: auto; font-variant-numeric: tabular-nums; }
 .plan-card.hot .time { color: var(--warn); font-weight: 600; }
 .plan-bar { height: 4px; margin: 8px 0 6px; border-radius: 2px; background: var(--raised); }
@@ -641,6 +641,11 @@ kbd {
 .plan-card.hot .plan-bar > div { background: var(--warn-solid); }
 .plan-card .stats { font-size: 12px; color: var(--muted); }
 .plan-card .stats .bad { color: var(--warn); font-weight: 600; }
+.plan-raw {
+  margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border);
+  font-family: var(--mono); font-size: 12px; line-height: 1.55; color: var(--text-2); overflow: auto;
+  white-space: pre; max-height: 60vh;
+}
 .plan-diag {
   flex: 1 1 320px; max-width: 400px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
   border-left: 1px solid var(--border); background: var(--panel-2);

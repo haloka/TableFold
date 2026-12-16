@@ -61,6 +61,7 @@ type PlanResult struct {
 	Fanout      int              `json:"fanout"`
 	Root        PlanNode         `json:"root"`
 	Diagnostics []PlanDiagnostic `json:"diagnostics"`
+	RawText     string           `json:"rawText,omitempty"`
 }
 
 // ExplainStatement runs EXPLAIN / EXPLAIN ANALYZE safely on drv against representative shard.
@@ -82,6 +83,9 @@ func ExplainStatement(ctx context.Context, drv driver.DBDriver, schema, stmtLabe
 
 	var root PlanNode
 	var totalMs *float64
+	var rawText string
+	effectiveMode := mode
+	analyzeFallback := false
 
 	if drv.Dialect() == driver.DialectSQLite {
 		if mode == "analyze" {
@@ -93,16 +97,19 @@ func ExplainStatement(ctx context.Context, drv driver.DBDriver, schema, stmtLabe
 		}
 		defer eqpRows.Close()
 		var eqp []sqliteEQPRow
+		var rawLines []string
 		for eqpRows.Next() {
 			var r sqliteEQPRow
 			if err := eqpRows.Scan(&r.ID, &r.Parent, &r.NotUsed, &r.Detail); err != nil {
 				return nil, err
 			}
 			eqp = append(eqp, r)
+			rawLines = append(rawLines, fmt.Sprintf("%d|%d|%d|%s", r.ID, r.Parent, r.NotUsed, r.Detail))
 		}
 		if err := eqpRows.Err(); err != nil {
 			return nil, err
 		}
+		rawText = strings.Join(rawLines, "\n")
 		root = buildSQLitePlanTree(ctx, eqp)
 	} else if drv.Dialect() == driver.DialectPostgres {
 		var explainSQL string
@@ -123,44 +130,47 @@ func ExplainStatement(ctx context.Context, drv driver.DBDriver, schema, stmtLabe
 		if err := conn.QueryRowContext(ctx, explainSQL).Scan(&rawJSON); err != nil {
 			return nil, err
 		}
+		rawText = rawJSON
 		var errParse error
 		root, totalMs, errParse = ParsePostgresJSONPlanContext(ctx, rawJSON, mode == "analyze")
 		if errParse != nil {
 			return nil, errParse
 		}
 	} else {
-		var explainSQL string
-		if mode == "analyze" {
-			// Wrap MySQL EXPLAIN ANALYZE inside a read-only transaction and ROLLBACK as defense in depth.
-			if _, err := conn.ExecContext(ctx, "START TRANSACTION READ ONLY"); err == nil {
-				defer func() {
-					_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
-				}()
-			}
-			explainSQL = "EXPLAIN ANALYZE " + cleanSQL
-		} else {
-			explainSQL = "EXPLAIN FORMAT=TREE " + cleanSQL
+		var errExplain error
+		root, totalMs, rawText, effectiveMode, analyzeFallback, errExplain = explainMySQLFamily(ctx, conn, drv.Dialect(), cleanSQL, mode)
+		if errExplain != nil {
+			return nil, errExplain
 		}
-		var treeText string
-		if err := conn.QueryRowContext(ctx, explainSQL).Scan(&treeText); err != nil {
-			return nil, err
-		}
-		root, totalMs = ParseMySQLTreePlanContext(ctx, treeText, mode == "analyze")
 	}
 
 	markHotNode(&root)
 	diags := buildPlanDiagnostics(ctx, &root, shard, fanout, fanoutTables, drv.Dialect())
+	if analyzeFallback {
+		fbDiag := PlanDiagnostic{
+			Level:  "info",
+			Code:   "analyze_fallback",
+			Title:  i18n.T(ctx, "explain.diag_analyze_fallback_title"),
+			Detail: i18n.T(ctx, "explain.diag_analyze_fallback_detail"),
+		}
+		if len(diags) == 1 && diags[0].Code == "ok" {
+			diags = []PlanDiagnostic{fbDiag}
+		} else {
+			diags = append([]PlanDiagnostic{fbDiag}, diags...)
+		}
+	}
 
 	return &PlanResult{
 		StmtLabel:   stmtLabel,
 		StmtText:    stmtText,
-		Mode:        mode,
+		Mode:        effectiveMode,
 		Shard:       shard,
 		ShardMs:     totalMs,
 		TotalMs:     totalMs,
 		Fanout:      max(fanout, 1),
 		Root:        root,
 		Diagnostics: diags,
+		RawText:     rawText,
 	}, nil
 }
 
@@ -536,6 +546,8 @@ func buildPlanDiagnostics(ctx context.Context, root *PlanNode, shard string, fan
 	var walk func(n *PlanNode)
 	hasSeqScan := false
 	hasMisest := false
+	hasAllPartitions := false
+	hasCrossJoin := false
 	walk = func(n *PlanNode) {
 		if !hasSeqScan && n.TagKind == "full_scan" && (dialect == driver.DialectSQLite || n.EstRows >= 1000) {
 			hasSeqScan = true
@@ -557,6 +569,24 @@ func buildPlanDiagnostics(ctx context.Context, root *PlanNode, shard string, fan
 				Detail:       i18n.T(ctx, "explain.diag_full_scan_detail"),
 				SQL:          sqlHint,
 				FanoutTables: batch,
+			})
+		}
+		if !hasAllPartitions && n.TagKind == "all_partitions" {
+			hasAllPartitions = true
+			out = append(out, PlanDiagnostic{
+				Level:  "warn",
+				Code:   "all_partitions",
+				Title:  i18n.T(ctx, "explain.diag_all_partitions_title", n.Tag),
+				Detail: i18n.T(ctx, "explain.diag_all_partitions_detail"),
+			})
+		}
+		if !hasCrossJoin && n.TagKind == "cross_join" {
+			hasCrossJoin = true
+			out = append(out, PlanDiagnostic{
+				Level:  "warn",
+				Code:   "cross_join",
+				Title:  i18n.T(ctx, "explain.diag_cross_join_title"),
+				Detail: i18n.T(ctx, "explain.diag_cross_join_detail", n.Op),
 			})
 		}
 		if !hasMisest && n.Misestimate >= 4 {

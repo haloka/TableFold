@@ -159,6 +159,7 @@ export interface PlanResult {
   fanout: number;
   root: PlanNode;
   diagnostics: PlanDiagnostic[];
+  rawText?: string;
 }
 
 export interface TxStatus {
