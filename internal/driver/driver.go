@@ -387,9 +387,10 @@ type ResultColumn struct {
 	EnumValues  []string `json:"enumValues,omitempty"`
 	ElementKind CellKind `json:"elementKind,omitempty"`
 	SRID        int      `json:"srid,omitempty"`
-	PK          bool     `json:"pk,omitempty"`
-	Provenance  bool     `json:"provenance,omitempty"`
-	Scale       *int     `json:"scale,omitempty"`
+	PK           bool     `json:"pk,omitempty"`
+	Provenance   bool     `json:"provenance,omitempty"`
+	Scale        *int     `json:"scale,omitempty"`
+	PathSegments []string `json:"pathSegments,omitempty"`
 }
 
 // CatalogFingerprint is an ultra-cheap 1-row table-name digest for drift detection (no stats I/O).

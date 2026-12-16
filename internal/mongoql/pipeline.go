@@ -234,7 +234,7 @@ func PreviewPipeline(ctx context.Context, drv *driver.MongoDriver, req PipelineP
 			body = "{}"
 		}
 		// Parse single stage through goja sandbox so JS constructors like ISODate()/ObjectId() work seamlessly.
-		stageScript := fmt.Sprintf("db.%s.aggregate([{ %s: %s }])", req.Collection, op, body)
+		stageScript := fmt.Sprintf("%s.aggregate([{ %s: %s }])", formatShellCollRef(req.Collection), op, body)
 		parsed, err := ParseScriptWithLocale(dbName, stageScript, i18n.FromContext(ctx))
 		if err != nil || len(parsed) == 0 || len(parsed[0].Pipeline) == 0 {
 			if err != nil {

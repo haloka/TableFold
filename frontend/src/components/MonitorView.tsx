@@ -26,6 +26,7 @@ interface MonitorViewProps {
   capabilities?: CapabilityManifest;
   embeddedMode?: 'sessions';
   initialNsFilter?: string;
+  initialNsRequestSeq?: number;
   onSessionsCountChange?: (count: number) => void;
   onCopy: (text: string, what: string) => void;
   onOpenSql?: (sql: string, title: string, autoRun?: boolean) => void;
@@ -537,7 +538,7 @@ function LockTreeBranch({
   );
 }
 
-export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, initialNsFilter, onSessionsCountChange, onCopy, onOpenSql }: MonitorViewProps) {
+export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, initialNsFilter, initialNsRequestSeq, onSessionsCountChange, onCopy, onOpenSql }: MonitorViewProps) {
   const { t, locale } = useI18n();
   const [subTab, setSubTab] = useState<'sessions' | 'locks' | 'topsql' | 'deadlock'>('sessions');
   const [snap, setSnap] = useState<MonitorSnapshot | null>(() => (demoMode ? buildDemoMonitor(conn) : null));
@@ -585,8 +586,11 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
   useEffect(() => {
     if (initialNsFilter !== undefined) {
       setNsFilter(initialNsFilter);
+      if (initialNsFilter) {
+        setSubTab('sessions');
+      }
     }
-  }, [initialNsFilter]);
+  }, [initialNsFilter, initialNsRequestSeq]);
 
   // Top SQL controls
   const [orderBy, setOrderBy] = useState<string>('totalMs');

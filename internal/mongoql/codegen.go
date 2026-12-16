@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/haloka/TableFold/internal/i18n"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -62,10 +63,14 @@ func GenerateDriverCode(defaultDB, script, lang string, opts CodegenOptions, loc
 	}
 
 	ctx := &codegenCtx{
-		lang:     normLang,
-		style:    style,
-		imports:  map[string]bool{},
-		mappings: map[string]bool{},
+		lang:      normLang,
+		style:     style,
+		defaultDB: defaultDB,
+		imports:   map[string]bool{},
+		mappings:  map[string]bool{},
+	}
+	if len(cmds) > 1 {
+		ctx.addWarning(i18n.TLocale(loc, "mongoql.codegen_multi_stmt_warn", len(cmds)))
 	}
 
 	var body string
@@ -80,6 +85,9 @@ func GenerateDriverCode(defaultDB, script, lang string, opts CodegenOptions, loc
 		body = ctx.emitNodeJS(*target, loc)
 	case "python":
 		body = ctx.emitPython(*target, loc)
+	}
+	if ctx.unsupportedOp != "" {
+		return nil, fmt.Errorf("%s", i18n.TLocale(loc, "mongoql.codegen_unsupported_op", ctx.unsupportedOp))
 	}
 
 	var out strings.Builder
@@ -136,10 +144,12 @@ func normalizeCodegenLang(lang string) string {
 type codegenCtx struct {
 	lang          string
 	style         string
+	defaultDB     string
 	imports       map[string]bool
 	mappings      map[string]bool
 	warnings      []string
 	fallbackRaw   bool
+	unsupportedOp string
 	goNeedMustOID bool
 	goNeedMustDec bool
 }
@@ -160,28 +170,36 @@ func (c *codegenCtx) emitJavaSpring(cmd DocCommand, loc i18n.Locale) string {
 	c.imports["import org.bson.Document;"] = true
 	c.imports["import java.util.List;"] = true
 
-	collLit := fmt.Sprintf("%q", cmd.Collection)
+	collLit := quoteJavaOrJSString(cmd.Collection)
 	useRaw := c.style == "raw"
+	var prefix string
+	if cmd.DB != "" && cmd.DB != c.defaultDB {
+		c.addWarning(i18n.TLocale(loc, "mongoql.codegen_spring_db_warn", cmd.DB))
+		prefix = fmt.Sprintf("// Target database: %s\n", cmd.DB)
+	}
 
 	switch cmd.Op {
 	case "find", "findOne":
 		c.imports["import org.springframework.data.mongodb.core.query.Query;"] = true
 		c.imports["import org.springframework.data.mongodb.core.query.Criteria;"] = true
 		critExpr, ok := c.buildSpringCriteria(cmd.Filter)
-		if !ok || useRaw {
-			if !ok {
+		projSimple := len(cmd.Projection) == 0 || isSimpleProjectionDoc(cmd.Projection)
+		sortSimple := len(cmd.Sort) == 0 || isSimpleSortDoc(cmd.Sort)
+		if !ok || !projSimple || useRaw {
+			if !ok || !projSimple {
 				c.fallbackRaw = true
 				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
 			}
 			c.imports["import org.springframework.data.mongodb.core.query.BasicQuery;"] = true
 			ej := ejsonStringOrEmpty(cmd.Filter)
 			var b strings.Builder
-			b.WriteString(fmt.Sprintf("BasicQuery query = new BasicQuery(%q", ej))
+			b.WriteString(prefix)
+			b.WriteString(fmt.Sprintf("BasicQuery query = new BasicQuery(%s", quoteJavaOrJSString(ej)))
 			if len(cmd.Projection) > 0 {
-				b.WriteString(fmt.Sprintf(", %q", ejsonStringOrEmpty(cmd.Projection)))
+				b.WriteString(fmt.Sprintf(", %s", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Projection))))
 			}
 			b.WriteString(");\n")
-			c.appendSpringSortLimit(&b, cmd)
+			c.appendSpringSortLimit(&b, cmd, sortSimple, loc)
 			if cmd.Op == "findOne" {
 				b.WriteString(fmt.Sprintf("Document doc = mongoTemplate.findOne(query, Document.class, %s);", collLit))
 			} else {
@@ -190,11 +208,12 @@ func (c *codegenCtx) emitJavaSpring(cmd DocCommand, loc i18n.Locale) string {
 			return b.String()
 		}
 		var b strings.Builder
+		b.WriteString(prefix)
 		b.WriteString(fmt.Sprintf("Query query = new Query(%s);\n", critExpr))
 		if len(cmd.Projection) > 0 {
 			c.appendSpringProjection(&b, cmd.Projection)
 		}
-		c.appendSpringSortLimit(&b, cmd)
+		c.appendSpringSortLimit(&b, cmd, sortSimple, loc)
 		if cmd.Op == "findOne" {
 			b.WriteString(fmt.Sprintf("Document doc = mongoTemplate.findOne(query, Document.class, %s);", collLit))
 		} else {
@@ -206,15 +225,16 @@ func (c *codegenCtx) emitJavaSpring(cmd DocCommand, loc i18n.Locale) string {
 		c.imports["import org.springframework.data.mongodb.core.aggregation.Aggregation;"] = true
 		c.imports["import org.springframework.data.mongodb.core.query.Criteria;"] = true
 		if useRaw {
-			return c.emitJavaSpringRawAgg(cmd)
+			return prefix + c.emitJavaSpringRawAgg(cmd)
 		}
 		stages, ok := c.buildSpringStages(cmd.Pipeline)
 		if !ok {
 			c.fallbackRaw = true
 			c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
-			return c.emitJavaSpringRawAgg(cmd)
+			return prefix + c.emitJavaSpringRawAgg(cmd)
 		}
 		var b strings.Builder
+		b.WriteString(prefix)
 		b.WriteString("Aggregation agg = Aggregation.newAggregation(\n")
 		for i, st := range stages {
 			comma := ","
@@ -234,15 +254,49 @@ func (c *codegenCtx) emitJavaSpring(cmd DocCommand, loc i18n.Locale) string {
 		if !ok || useRaw {
 			if !ok {
 				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
 			}
 			c.imports["import org.springframework.data.mongodb.core.query.BasicQuery;"] = true
-			return fmt.Sprintf("long count = mongoTemplate.count(new BasicQuery(%q), %s);", ejsonStringOrEmpty(cmd.Filter), collLit)
+			return prefix + fmt.Sprintf("long count = mongoTemplate.count(new BasicQuery(%s), %s);", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)), collLit)
 		}
-		return fmt.Sprintf("long count = mongoTemplate.count(new Query(%s), %s);", critExpr, collLit)
+		return prefix + fmt.Sprintf("long count = mongoTemplate.count(new Query(%s), %s);", critExpr, collLit)
+
+	case "estimatedDocumentCount":
+		return prefix + fmt.Sprintf("long count = mongoTemplate.getCollection(%s).estimatedDocumentCount();", collLit)
+
+	case "distinct":
+		c.imports["import java.util.ArrayList;"] = true
+		fExpr := c.javaDocLiteral(cmd.Filter, 0)
+		return prefix + fmt.Sprintf("List<Object> values = mongoTemplate.getCollection(%s)\n    .distinct(%s, %s, Object.class)\n    .into(new ArrayList<>());",
+			collLit, quoteJavaOrJSString(cmd.Field), fExpr)
 
 	case "insertOne":
 		docExpr := c.javaDocLiteral(cmd.Document, 0)
-		return fmt.Sprintf("Document doc = %s;\nDocument saved = mongoTemplate.insert(doc, %s);", docExpr, collLit)
+		return prefix + fmt.Sprintf("Document doc = %s;\nDocument saved = mongoTemplate.insert(doc, %s);", docExpr, collLit)
+
+	case "insertMany":
+		c.imports["import java.util.Arrays;"] = true
+		c.imports["import java.util.Collection;"] = true
+		docs := make([]string, 0, len(cmd.Documents))
+		for _, d := range cmd.Documents {
+			docs = append(docs, c.javaDocLiteral(d, 1))
+		}
+		return prefix + fmt.Sprintf("Collection<Document> inserted = mongoTemplate.insert(Arrays.asList(\n    %s\n), %s);", strings.Join(docs, ",\n    "), collLit)
+
+	case "replaceOne":
+		c.imports["import com.mongodb.client.result.UpdateResult;"] = true
+		c.imports["import org.springframework.data.mongodb.core.query.Query;"] = true
+		c.imports["import org.springframework.data.mongodb.core.query.Criteria;"] = true
+		critExpr, ok := c.buildSpringCriteria(cmd.Filter)
+		filterDocExpr := fmt.Sprintf("new Query(%s).getQueryObject()", critExpr)
+		if !ok || useRaw {
+			if !ok {
+				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
+			}
+			filterDocExpr = fmt.Sprintf("Document.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
+		}
+		return prefix + fmt.Sprintf("UpdateResult res = mongoTemplate.getCollection(%s).replaceOne(\n    %s,\n    %s\n);", collLit, filterDocExpr, c.javaDocLiteral(cmd.Document, 1))
 
 	case "updateOne", "updateMany":
 		c.imports["import org.springframework.data.mongodb.core.query.Query;"] = true
@@ -255,10 +309,10 @@ func (c *codegenCtx) emitJavaSpring(cmd DocCommand, loc i18n.Locale) string {
 			c.imports["import java.util.Arrays;"] = true
 			stageParses := make([]string, 0, len(cmd.UpdatePipeline))
 			for _, st := range cmd.UpdatePipeline {
-				stageParses = append(stageParses, fmt.Sprintf("Document.parse(%q)", ejsonStringOrEmpty(st)))
+				stageParses = append(stageParses, fmt.Sprintf("Document.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(st))))
 			}
-			return fmt.Sprintf("UpdateResult res = mongoTemplate.getCollection(%s).%s(\n    Document.parse(%q),\n    Arrays.asList(\n        %s\n    )\n);",
-				collLit, cmd.Op, ejsonStringOrEmpty(cmd.Filter), strings.Join(stageParses, ",\n        "))
+			return prefix + fmt.Sprintf("UpdateResult res = mongoTemplate.getCollection(%s).%s(\n    Document.parse(%s),\n    Arrays.asList(\n        %s\n    )\n);",
+				collLit, cmd.Op, quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)), strings.Join(stageParses, ",\n        "))
 		}
 		critExpr, ok := c.buildSpringCriteria(cmd.Filter)
 		updExpr, uok := c.buildSpringUpdate(cmd.Update)
@@ -273,14 +327,14 @@ func (c *codegenCtx) emitJavaSpring(cmd DocCommand, loc i18n.Locale) string {
 			if cmd.Op == "updateMany" {
 				method = "updateMulti"
 			}
-			return fmt.Sprintf("UpdateResult res = mongoTemplate.%s(\n    new BasicQuery(%q),\n    new BasicUpdate(%q),\n    %s);",
-				method, ejsonStringOrEmpty(cmd.Filter), ejsonStringOrEmpty(cmd.Update), collLit)
+			return prefix + fmt.Sprintf("UpdateResult res = mongoTemplate.%s(\n    new BasicQuery(%s),\n    new BasicUpdate(%s),\n    %s);",
+				method, quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)), quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Update)), collLit)
 		}
 		method := "updateFirst"
 		if cmd.Op == "updateMany" {
 			method = "updateMulti"
 		}
-		return fmt.Sprintf("UpdateResult res = mongoTemplate.%s(\n    new Query(%s),\n    %s,\n    %s);", method, critExpr, updExpr, collLit)
+		return prefix + fmt.Sprintf("UpdateResult res = mongoTemplate.%s(\n    new Query(%s),\n    %s,\n    %s);", method, critExpr, updExpr, collLit)
 
 	case "deleteOne", "deleteMany":
 		c.imports["import org.springframework.data.mongodb.core.query.Query;"] = true
@@ -291,28 +345,45 @@ func (c *codegenCtx) emitJavaSpring(cmd DocCommand, loc i18n.Locale) string {
 			if !ok || useRaw {
 				if !ok {
 					c.fallbackRaw = true
+					c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
 				}
-				return fmt.Sprintf("DeleteResult res = mongoTemplate.getCollection(%s).deleteOne(Document.parse(%q));", collLit, ejsonStringOrEmpty(cmd.Filter))
+				return prefix + fmt.Sprintf("DeleteResult res = mongoTemplate.getCollection(%s).deleteOne(Document.parse(%s));", collLit, quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
 			}
-			return fmt.Sprintf("DeleteResult res = mongoTemplate.getCollection(%s).deleteOne(new Query(%s).getQueryObject());", collLit, critExpr)
+			return prefix + fmt.Sprintf("DeleteResult res = mongoTemplate.getCollection(%s).deleteOne(new Query(%s).getQueryObject());", collLit, critExpr)
 		}
 		if !ok || useRaw {
 			if !ok {
 				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
 			}
 			c.imports["import org.springframework.data.mongodb.core.query.BasicQuery;"] = true
-			return fmt.Sprintf("DeleteResult res = mongoTemplate.remove(new BasicQuery(%q), %s);", ejsonStringOrEmpty(cmd.Filter), collLit)
+			return prefix + fmt.Sprintf("DeleteResult res = mongoTemplate.remove(new BasicQuery(%s), %s);", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)), collLit)
 		}
-		return fmt.Sprintf("DeleteResult res = mongoTemplate.remove(new Query(%s), %s);", critExpr, collLit)
+		return prefix + fmt.Sprintf("DeleteResult res = mongoTemplate.remove(new Query(%s), %s);", critExpr, collLit)
+
+	case "createIndex":
+		if len(cmd.IndexOptions) > 0 {
+			c.imports["import com.mongodb.client.model.IndexOptions;"] = true
+			return prefix + fmt.Sprintf("String idxName = mongoTemplate.getCollection(%s).createIndex(%s, new IndexOptions()); // options: %s",
+				collLit, c.javaDocLiteral(cmd.IndexKeys, 0), ejsonStringOrEmpty(cmd.IndexOptions))
+		}
+		return prefix + fmt.Sprintf("String idxName = mongoTemplate.getCollection(%s).createIndex(%s);", collLit, c.javaDocLiteral(cmd.IndexKeys, 0))
+
+	case "getIndexes":
+		c.imports["import java.util.ArrayList;"] = true
+		return prefix + fmt.Sprintf("List<Document> indexes = mongoTemplate.getCollection(%s).listIndexes().into(new ArrayList<>());", collLit)
+
+	case "drop":
+		return prefix + fmt.Sprintf("mongoTemplate.dropCollection(%s);", collLit)
 
 	default:
+		if len(cmd.Command) == 0 {
+			c.unsupportedOp = cmd.Op
+			return ""
+		}
 		c.fallbackRaw = true
 		c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
-		cmdDoc := cmd.Command
-		if len(cmdDoc) == 0 {
-			cmdDoc = bson.D{{Key: "ping", Value: 1}}
-		}
-		return fmt.Sprintf("Document res = mongoTemplate.executeCommand(Document.parse(%q));", ejsonStringOrEmpty(cmdDoc))
+		return prefix + fmt.Sprintf("Document res = mongoTemplate.executeCommand(Document.parse(%s));", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Command)))
 	}
 }
 
@@ -326,10 +397,10 @@ func (c *codegenCtx) emitJavaSpringRawAgg(cmd DocCommand) string {
 		if i == len(cmd.Pipeline)-1 {
 			comma = ""
 		}
-		b.WriteString(fmt.Sprintf("    (AggregationOperation) ctx -> Document.parse(%q)%s\n", ejsonStringOrEmpty(st), comma))
+		b.WriteString(fmt.Sprintf("    (AggregationOperation) ctx -> Document.parse(%s)%s\n", quoteJavaOrJSString(ejsonStringOrEmpty(st)), comma))
 	}
 	b.WriteString(");\n")
-	b.WriteString(fmt.Sprintf("List<Document> rows = mongoTemplate.aggregate(agg, %q, Document.class).getMappedResults();", cmd.Collection))
+	b.WriteString(fmt.Sprintf("List<Document> rows = mongoTemplate.aggregate(agg, %s, Document.class).getMappedResults();", quoteJavaOrJSString(cmd.Collection)))
 	return b.String()
 }
 
@@ -381,11 +452,14 @@ func (c *codegenCtx) buildSpringCriteria(filter bson.D) (string, bool) {
 					c.imports["import java.util.Arrays;"] = true
 					chain += fmt.Sprintf(".%s(Arrays.asList(%s))", method, strings.Join(c.javaArrayElems(arr), ", "))
 				} else if opEl.Key == "$exists" {
-					bVal, _ := opEl.Value.(bool)
+					bVal, ok := bsonTruthy(opEl.Value)
+					if !ok {
+						return "", false
+					}
 					chain += fmt.Sprintf(".exists(%t)", bVal)
 				} else if opEl.Key == "$regex" {
 					if rx, ok := opEl.Value.(bson.Regex); ok {
-						chain += fmt.Sprintf(".regex(%q, %q)", rx.Pattern, rx.Options)
+						chain += fmt.Sprintf(".regex(%s, %s)", quoteJavaOrJSString(rx.Pattern), quoteJavaOrJSString(rx.Options))
 					} else {
 						chain += fmt.Sprintf(".regex(%s)", c.javaValue(opEl.Value))
 					}
@@ -397,10 +471,10 @@ func (c *codegenCtx) buildSpringCriteria(filter bson.D) (string, bool) {
 			continue
 		}
 		if rx, ok := el.Value.(bson.Regex); ok {
-			parts = append(parts, fmt.Sprintf("Criteria.where(%q).regex(%q, %q)", el.Key, rx.Pattern, rx.Options))
+			parts = append(parts, fmt.Sprintf("Criteria.where(%s).regex(%s, %s)", quoteJavaOrJSString(el.Key), quoteJavaOrJSString(rx.Pattern), quoteJavaOrJSString(rx.Options)))
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("Criteria.where(%q).is(%s)", el.Key, c.javaValue(el.Value)))
+		parts = append(parts, fmt.Sprintf("Criteria.where(%s).is(%s)", quoteJavaOrJSString(el.Key), c.javaValue(el.Value)))
 	}
 	if len(parts) == 1 {
 		return parts[0], true
@@ -438,14 +512,18 @@ func springOpMethod(op string) (string, bool) {
 func (c *codegenCtx) appendSpringProjection(b *strings.Builder, proj bson.D) {
 	var inc, exc []string
 	for _, el := range proj {
-		if el.Key == "_id" && isZeroBson(el.Value) {
+		include, ok := isSimpleProjectionFlag(el.Value)
+		if !ok {
+			continue
+		}
+		if el.Key == "_id" && !include {
 			b.WriteString("query.fields().exclude(\"_id\");\n")
 			continue
 		}
-		if isZeroBson(el.Value) {
-			exc = append(exc, fmt.Sprintf("%q", el.Key))
+		if !include {
+			exc = append(exc, quoteJavaOrJSString(el.Key))
 		} else {
-			inc = append(inc, fmt.Sprintf("%q", el.Key))
+			inc = append(inc, quoteJavaOrJSString(el.Key))
 		}
 	}
 	if len(inc) > 0 {
@@ -456,23 +534,29 @@ func (c *codegenCtx) appendSpringProjection(b *strings.Builder, proj bson.D) {
 	}
 }
 
-func (c *codegenCtx) appendSpringSortLimit(b *strings.Builder, cmd DocCommand) {
+func (c *codegenCtx) appendSpringSortLimit(b *strings.Builder, cmd DocCommand, sortSimple bool, loc i18n.Locale) {
 	if len(cmd.Sort) > 0 {
-		c.imports["import org.springframework.data.domain.Sort;"] = true
-		var orders []string
-		for _, el := range cmd.Sort {
-			dir := "ASC"
-			if isNegativeBson(el.Value) {
-				dir = "DESC"
-			}
-			orders = append(orders, fmt.Sprintf("Sort.Order.%s(%q)", strings.ToLower(dir), el.Key))
-		}
-		if len(orders) == 1 && !isNegativeBson(cmd.Sort[0].Value) {
-			b.WriteString(fmt.Sprintf("query.with(Sort.by(Sort.Direction.ASC, %q));\n", cmd.Sort[0].Key))
-		} else if len(orders) == 1 && isNegativeBson(cmd.Sort[0].Value) {
-			b.WriteString(fmt.Sprintf("query.with(Sort.by(Sort.Direction.DESC, %q));\n", cmd.Sort[0].Key))
+		if !sortSimple {
+			c.fallbackRaw = true
+			c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
+			b.WriteString(fmt.Sprintf("query.getSortObject().putAll(Document.parse(%s));\n", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Sort))))
 		} else {
-			b.WriteString(fmt.Sprintf("query.with(Sort.by(%s));\n", strings.Join(orders, ", ")))
+			c.imports["import org.springframework.data.domain.Sort;"] = true
+			var orders []string
+			for _, el := range cmd.Sort {
+				dir := "ASC"
+				if isNegativeBson(el.Value) {
+					dir = "DESC"
+				}
+				orders = append(orders, fmt.Sprintf("Sort.Order.%s(%s)", strings.ToLower(dir), quoteJavaOrJSString(el.Key)))
+			}
+			if len(orders) == 1 && !isNegativeBson(cmd.Sort[0].Value) {
+				b.WriteString(fmt.Sprintf("query.with(Sort.by(Sort.Direction.ASC, %s));\n", quoteJavaOrJSString(cmd.Sort[0].Key)))
+			} else if len(orders) == 1 && isNegativeBson(cmd.Sort[0].Value) {
+				b.WriteString(fmt.Sprintf("query.with(Sort.by(Sort.Direction.DESC, %s));\n", quoteJavaOrJSString(cmd.Sort[0].Key)))
+			} else {
+				b.WriteString(fmt.Sprintf("query.with(Sort.by(%s));\n", strings.Join(orders, ", ")))
+			}
 		}
 	}
 	if cmd.Skip != nil && *cmd.Skip > 0 {
@@ -512,7 +596,7 @@ func (c *codegenCtx) buildSpringStages(pipeline []bson.D) ([]string, bool) {
 		case "$sort":
 			c.imports["import org.springframework.data.domain.Sort;"] = true
 			d, ok := v.(bson.D)
-			if !ok || len(d) == 0 {
+			if !ok || len(d) == 0 || !isSimpleSortDoc(d) {
 				return nil, false
 			}
 			if len(d) == 1 {
@@ -520,7 +604,7 @@ func (c *codegenCtx) buildSpringStages(pipeline []bson.D) ([]string, bool) {
 				if isNegativeBson(d[0].Value) {
 					dir = "DESC"
 				}
-				out = append(out, fmt.Sprintf("Aggregation.sort(Sort.Direction.%s, %q)", dir, d[0].Key))
+				out = append(out, fmt.Sprintf("Aggregation.sort(Sort.Direction.%s, %s)", dir, quoteJavaOrJSString(d[0].Key)))
 			} else {
 				var orders []string
 				for _, el := range d {
@@ -528,7 +612,7 @@ func (c *codegenCtx) buildSpringStages(pipeline []bson.D) ([]string, bool) {
 					if isNegativeBson(el.Value) {
 						dir = "desc"
 					}
-					orders = append(orders, fmt.Sprintf("Sort.Order.%s(%q)", dir, el.Key))
+					orders = append(orders, fmt.Sprintf("Sort.Order.%s(%s)", dir, quoteJavaOrJSString(el.Key)))
 				}
 				out = append(out, fmt.Sprintf("Aggregation.sort(Sort.by(%s))", strings.Join(orders, ", ")))
 			}
@@ -572,23 +656,29 @@ func (c *codegenCtx) buildSpringStages(pipeline []bson.D) ([]string, bool) {
 				return nil, false
 			}
 			var fields []string
+			excludeID := false
 			for _, el := range pDoc {
-				if isZeroBson(el.Value) {
+				inc, simple := isSimpleProjectionFlag(el.Value)
+				if !simple {
+					return nil, false
+				}
+				if !inc {
 					if el.Key == "_id" {
+						excludeID = true
 						continue
 					}
 					return nil, false
 				}
-				if el.Value == int32(1) || el.Value == int64(1) || el.Value == float64(1) || el.Value == true {
-					fields = append(fields, fmt.Sprintf("%q", el.Key))
-				} else {
-					return nil, false
-				}
+				fields = append(fields, quoteJavaOrJSString(el.Key))
 			}
 			if len(fields) == 0 {
 				return nil, false
 			}
-			out = append(out, fmt.Sprintf("Aggregation.project(%s)", strings.Join(fields, ", ")))
+			projStage := fmt.Sprintf("Aggregation.project(%s)", strings.Join(fields, ", "))
+			if excludeID {
+				projStage += ".andExclude(\"_id\")"
+			}
+			out = append(out, projStage)
 		default:
 			return nil, false
 		}
@@ -695,7 +785,12 @@ func (c *codegenCtx) emitJavaDriver(cmd DocCommand, loc i18n.Locale) string {
 	c.imports["import org.bson.Document;"] = true
 
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("MongoCollection<Document> coll = database.getCollection(%q);\n", cmd.Collection))
+	dbVar := "database"
+	if cmd.DB != "" && cmd.DB != c.defaultDB {
+		b.WriteString(fmt.Sprintf("MongoDatabase targetDb = mongoClient.getDatabase(%s);\n", quoteJavaOrJSString(cmd.DB)))
+		dbVar = "targetDb"
+	}
+	b.WriteString(fmt.Sprintf("MongoCollection<Document> coll = %s.getCollection(%s);\n", dbVar, quoteJavaOrJSString(cmd.Collection)))
 	useRaw := c.style == "raw"
 
 	switch cmd.Op {
@@ -709,7 +804,7 @@ func (c *codegenCtx) emitJavaDriver(cmd DocCommand, loc i18n.Locale) string {
 				c.fallbackRaw = true
 				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
 			}
-			fExpr = fmt.Sprintf("Document.parse(%q)", ejsonStringOrEmpty(cmd.Filter))
+			fExpr = fmt.Sprintf("Document.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
 		} else if len(cmd.Filter) == 0 {
 			fExpr = "new Document()"
 		}
@@ -723,8 +818,14 @@ func (c *codegenCtx) emitJavaDriver(cmd DocCommand, loc i18n.Locale) string {
 			b.WriteString(fmt.Sprintf("\n    .projection(%s)", c.javaDocLiteral(cmd.Projection, 1)))
 		}
 		if len(cmd.Sort) > 0 {
-			c.imports["import com.mongodb.client.model.Sorts;"] = true
-			b.WriteString(fmt.Sprintf("\n    .sort(%s)", buildJavaDriverSort(cmd.Sort)))
+			if sortExpr, sok := buildJavaDriverSort(cmd.Sort); sok {
+				c.imports["import com.mongodb.client.model.Sorts;"] = true
+				b.WriteString(fmt.Sprintf("\n    .sort(%s)", sortExpr))
+			} else {
+				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
+				b.WriteString(fmt.Sprintf("\n    .sort(%s)", c.javaDocLiteral(cmd.Sort, 1)))
+			}
 		}
 		if cmd.Skip != nil && *cmd.Skip > 0 {
 			b.WriteString(fmt.Sprintf("\n    .skip(%d)", *cmd.Skip))
@@ -762,9 +863,11 @@ func (c *codegenCtx) emitJavaDriver(cmd DocCommand, loc i18n.Locale) string {
 					}
 				case "$sort":
 					if d, ok := st[0].Value.(bson.D); ok && len(d) > 0 {
-						c.imports["import com.mongodb.client.model.Sorts;"] = true
-						stageExprs = append(stageExprs, fmt.Sprintf("Aggregates.sort(%s)", buildJavaDriverSort(d)))
-						continue
+						if sx, sok := buildJavaDriverSort(d); sok {
+							c.imports["import com.mongodb.client.model.Sorts;"] = true
+							stageExprs = append(stageExprs, fmt.Sprintf("Aggregates.sort(%s)", sx))
+							continue
+						}
 					}
 				case "$limit":
 					if n, ok := asInt64Bson(st[0].Value); ok {
@@ -787,20 +890,55 @@ func (c *codegenCtx) emitJavaDriver(cmd DocCommand, loc i18n.Locale) string {
 	case "countDocuments":
 		fExpr, ok := c.buildJavaDriverFilter(cmd.Filter)
 		if !ok || useRaw {
-			fExpr = fmt.Sprintf("Document.parse(%q)", ejsonStringOrEmpty(cmd.Filter))
+			if !ok {
+				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
+			}
+			fExpr = fmt.Sprintf("Document.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
 		}
 		b.WriteString(fmt.Sprintf("long count = coll.countDocuments(%s);", fExpr))
+		return b.String()
+
+	case "estimatedDocumentCount":
+		b.WriteString("long count = coll.estimatedDocumentCount();")
+		return b.String()
+
+	case "distinct":
+		c.imports["import java.util.ArrayList;"] = true
+		c.imports["import java.util.List;"] = true
+		fExpr, ok := c.buildJavaDriverFilter(cmd.Filter)
+		if !ok || useRaw {
+			if !ok {
+				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
+			}
+			fExpr = fmt.Sprintf("Document.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
+		}
+		b.WriteString(fmt.Sprintf("List<Object> values = coll.distinct(%s, %s, Object.class).into(new ArrayList<>());", quoteJavaOrJSString(cmd.Field), fExpr))
 		return b.String()
 
 	case "insertOne":
 		b.WriteString(fmt.Sprintf("coll.insertOne(%s);", c.javaDocLiteral(cmd.Document, 0)))
 		return b.String()
 
+	case "insertMany":
+		c.imports["import java.util.Arrays;"] = true
+		docs := make([]string, 0, len(cmd.Documents))
+		for _, d := range cmd.Documents {
+			docs = append(docs, c.javaDocLiteral(d, 1))
+		}
+		b.WriteString(fmt.Sprintf("coll.insertMany(Arrays.asList(\n    %s\n));", strings.Join(docs, ",\n    ")))
+		return b.String()
+
 	case "updateOne", "updateMany":
 		c.imports["import com.mongodb.client.model.Filters;"] = true
 		fExpr, ok := c.buildJavaDriverFilter(cmd.Filter)
 		if !ok || useRaw {
-			fExpr = fmt.Sprintf("Document.parse(%q)", ejsonStringOrEmpty(cmd.Filter))
+			if !ok {
+				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
+			}
+			fExpr = fmt.Sprintf("Document.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
 		}
 		if len(cmd.UpdatePipeline) > 0 {
 			c.imports["import java.util.Arrays;"] = true
@@ -817,7 +955,11 @@ func (c *codegenCtx) emitJavaDriver(cmd DocCommand, loc i18n.Locale) string {
 	case "replaceOne":
 		fExpr, ok := c.buildJavaDriverFilter(cmd.Filter)
 		if !ok || useRaw {
-			fExpr = fmt.Sprintf("Document.parse(%q)", ejsonStringOrEmpty(cmd.Filter))
+			if !ok {
+				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
+			}
+			fExpr = fmt.Sprintf("Document.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
 		}
 		b.WriteString(fmt.Sprintf("coll.replaceOne(\n    %s,\n    %s\n);", fExpr, c.javaDocLiteral(cmd.Document, 1)))
 		return b.String()
@@ -825,15 +967,43 @@ func (c *codegenCtx) emitJavaDriver(cmd DocCommand, loc i18n.Locale) string {
 	case "deleteOne", "deleteMany":
 		fExpr, ok := c.buildJavaDriverFilter(cmd.Filter)
 		if !ok || useRaw {
-			fExpr = fmt.Sprintf("Document.parse(%q)", ejsonStringOrEmpty(cmd.Filter))
+			if !ok {
+				c.fallbackRaw = true
+				c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
+			}
+			fExpr = fmt.Sprintf("Document.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
 		}
 		b.WriteString(fmt.Sprintf("coll.%s(%s);", cmd.Op, fExpr))
 		return b.String()
 
+	case "createIndex":
+		if len(cmd.IndexOptions) > 0 {
+			c.imports["import com.mongodb.client.model.IndexOptions;"] = true
+			b.WriteString(fmt.Sprintf("String idxName = coll.createIndex(%s, new IndexOptions()); // options: %s",
+				c.javaDocLiteral(cmd.IndexKeys, 0), ejsonStringOrEmpty(cmd.IndexOptions)))
+		} else {
+			b.WriteString(fmt.Sprintf("String idxName = coll.createIndex(%s);", c.javaDocLiteral(cmd.IndexKeys, 0)))
+		}
+		return b.String()
+
+	case "getIndexes":
+		c.imports["import java.util.ArrayList;"] = true
+		c.imports["import java.util.List;"] = true
+		b.WriteString("List<Document> indexes = coll.listIndexes().into(new ArrayList<>());")
+		return b.String()
+
+	case "drop":
+		b.WriteString("coll.drop();")
+		return b.String()
+
 	default:
+		if len(cmd.Command) == 0 {
+			c.unsupportedOp = cmd.Op
+			return ""
+		}
 		c.fallbackRaw = true
 		c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
-		return fmt.Sprintf("Document res = database.runCommand(Document.parse(%q));", ejsonStringOrEmpty(cmd.Command))
+		return fmt.Sprintf("Document res = %s.runCommand(Document.parse(%s));", dbVar, quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Command)))
 	}
 }
 
@@ -871,21 +1041,24 @@ func (c *codegenCtx) buildJavaDriverFilter(filter bson.D) (string, bool) {
 			for _, opEl := range subDoc {
 				switch opEl.Key {
 				case "$eq", "$ne", "$gt", "$gte", "$lt", "$lte":
-					parts = append(parts, fmt.Sprintf("Filters.%s(%q, %s)", strings.TrimPrefix(opEl.Key, "$"), el.Key, c.javaValue(opEl.Value)))
+					parts = append(parts, fmt.Sprintf("Filters.%s(%s, %s)", strings.TrimPrefix(opEl.Key, "$"), quoteJavaOrJSString(el.Key), c.javaValue(opEl.Value)))
 				case "$in", "$nin", "$all":
 					arr, aok := opEl.Value.(bson.A)
 					if !aok {
 						return "", false
 					}
-					parts = append(parts, fmt.Sprintf("Filters.%s(%q, %s)", strings.TrimPrefix(opEl.Key, "$"), el.Key, strings.Join(c.javaArrayElems(arr), ", ")))
+					parts = append(parts, fmt.Sprintf("Filters.%s(%s, %s)", strings.TrimPrefix(opEl.Key, "$"), quoteJavaOrJSString(el.Key), strings.Join(c.javaArrayElems(arr), ", ")))
 				case "$exists":
-					bVal, _ := opEl.Value.(bool)
-					parts = append(parts, fmt.Sprintf("Filters.exists(%q, %t)", el.Key, bVal))
+					bVal, ok := bsonTruthy(opEl.Value)
+					if !ok {
+						return "", false
+					}
+					parts = append(parts, fmt.Sprintf("Filters.exists(%s, %t)", quoteJavaOrJSString(el.Key), bVal))
 				case "$regex":
 					if rx, ok := opEl.Value.(bson.Regex); ok {
-						parts = append(parts, fmt.Sprintf("Filters.regex(%q, %q, %q)", el.Key, rx.Pattern, rx.Options))
+						parts = append(parts, fmt.Sprintf("Filters.regex(%s, %s, %s)", quoteJavaOrJSString(el.Key), quoteJavaOrJSString(rx.Pattern), quoteJavaOrJSString(rx.Options)))
 					} else {
-						parts = append(parts, fmt.Sprintf("Filters.regex(%q, %s)", el.Key, c.javaValue(opEl.Value)))
+						parts = append(parts, fmt.Sprintf("Filters.regex(%s, %s)", quoteJavaOrJSString(el.Key), c.javaValue(opEl.Value)))
 					}
 				default:
 					return "", false
@@ -893,7 +1066,7 @@ func (c *codegenCtx) buildJavaDriverFilter(filter bson.D) (string, bool) {
 			}
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("Filters.eq(%q, %s)", el.Key, c.javaValue(el.Value)))
+		parts = append(parts, fmt.Sprintf("Filters.eq(%s, %s)", quoteJavaOrJSString(el.Key), c.javaValue(el.Value)))
 	}
 	if len(parts) == 1 {
 		return parts[0], true
@@ -901,19 +1074,27 @@ func (c *codegenCtx) buildJavaDriverFilter(filter bson.D) (string, bool) {
 	return fmt.Sprintf("Filters.and(\n    %s\n)", strings.Join(parts, ",\n    ")), true
 }
 
-func buildJavaDriverSort(sortDoc bson.D) string {
+func buildJavaDriverSort(sortDoc bson.D) (string, bool) {
 	var parts []string
 	for _, el := range sortDoc {
-		if isNegativeBson(el.Value) {
-			parts = append(parts, fmt.Sprintf("Sorts.descending(%q)", el.Key))
-		} else {
-			parts = append(parts, fmt.Sprintf("Sorts.ascending(%q)", el.Key))
+		if asc, simple := isSimpleSortDir(el.Value); simple {
+			if asc {
+				parts = append(parts, fmt.Sprintf("Sorts.ascending(%s)", quoteJavaOrJSString(el.Key)))
+			} else {
+				parts = append(parts, fmt.Sprintf("Sorts.descending(%s)", quoteJavaOrJSString(el.Key)))
+			}
+			continue
 		}
+		if d, ok := el.Value.(bson.D); ok && len(d) == 1 && d[0].Key == "$meta" && d[0].Value == "textScore" {
+			parts = append(parts, fmt.Sprintf("Sorts.metaTextScore(%s)", quoteJavaOrJSString(el.Key)))
+			continue
+		}
+		return "", false
 	}
 	if len(parts) == 1 {
-		return parts[0]
+		return parts[0], true
 	}
-	return fmt.Sprintf("Sorts.orderBy(%s)", strings.Join(parts, ", "))
+	return fmt.Sprintf("Sorts.orderBy(%s)", strings.Join(parts, ", ")), true
 }
 
 func (c *codegenCtx) javaDocLiteral(d bson.D, indent int) string {
@@ -924,9 +1105,9 @@ func (c *codegenCtx) javaDocLiteral(d bson.D, indent int) string {
 	var b strings.Builder
 	for i, el := range d {
 		if i == 0 {
-			b.WriteString(fmt.Sprintf("new Document(%q, %s)", el.Key, c.javaValue(el.Value)))
+			b.WriteString(fmt.Sprintf("new Document(%s, %s)", quoteJavaOrJSString(el.Key), c.javaValue(el.Value)))
 		} else {
-			b.WriteString(fmt.Sprintf("\n%s.append(%q, %s)", pad, el.Key, c.javaValue(el.Value)))
+			b.WriteString(fmt.Sprintf("\n%s.append(%s, %s)", pad, quoteJavaOrJSString(el.Key), c.javaValue(el.Value)))
 		}
 	}
 	return b.String()
@@ -947,14 +1128,14 @@ func (c *codegenCtx) javaValue(val any) string {
 	case bool:
 		return strconv.FormatBool(v)
 	case string:
-		return fmt.Sprintf("%q", v)
+		return quoteJavaOrJSString(v)
 	case int32:
 		return strconv.FormatInt(int64(v), 10)
 	case int64:
 		c.mappings["NumberLong → long (L)"] = true
 		return fmt.Sprintf("%dL", v)
 	case float64:
-		return strconv.FormatFloat(v, 'g', -1, 64)
+		return formatJavaFloat(v)
 	case bson.ObjectID:
 		c.imports["import org.bson.types.ObjectId;"] = true
 		c.mappings["ObjectId → ObjectId"] = true
@@ -975,21 +1156,44 @@ func (c *codegenCtx) javaValue(val any) string {
 	case bson.Regex:
 		c.imports["import org.bson.BsonRegularExpression;"] = true
 		c.mappings["Regex → BsonRegularExpression"] = true
-		return fmt.Sprintf("new BsonRegularExpression(%q, %q)", v.Pattern, v.Options)
+		return fmt.Sprintf("new BsonRegularExpression(%s, %s)", quoteJavaOrJSString(v.Pattern), quoteJavaOrJSString(v.Options))
 	case bson.Timestamp:
 		c.imports["import org.bson.BsonTimestamp;"] = true
 		return fmt.Sprintf("new BsonTimestamp(%d, %d)", v.T, v.I)
 	case bson.Binary:
+		if v.Subtype == 0x04 && len(v.Data) == 16 {
+			c.imports["import java.util.UUID;"] = true
+			return fmt.Sprintf("UUID.fromString(%q)", formatCodegenUUIDBytes(v.Data))
+		}
 		c.imports["import org.bson.types.Binary;"] = true
 		c.imports["import java.util.Base64;"] = true
 		return fmt.Sprintf("new Binary((byte)%d, Base64.getDecoder().decode(%q))", v.Subtype, encodeBase64(v.Data))
+	case bson.MinKey:
+		c.imports["import org.bson.types.MinKey;"] = true
+		return "new MinKey()"
+	case bson.MaxKey:
+		c.imports["import org.bson.types.MaxKey;"] = true
+		return "new MaxKey()"
+	case bson.Undefined:
+		c.imports["import org.bson.BsonUndefined;"] = true
+		return "new BsonUndefined()"
+	case bson.JavaScript:
+		c.imports["import org.bson.types.Code;"] = true
+		return fmt.Sprintf("new Code(%s)", quoteJavaOrJSString(string(v)))
+	case bson.Symbol:
+		c.imports["import org.bson.types.Symbol;"] = true
+		return fmt.Sprintf("new Symbol(%s)", quoteJavaOrJSString(string(v)))
+	case bson.DBPointer:
+		c.imports["import org.bson.BsonDbPointer;"] = true
+		c.imports["import org.bson.types.ObjectId;"] = true
+		return fmt.Sprintf("new BsonDbPointer(%s, new ObjectId(%q))", quoteJavaOrJSString(v.DB), v.Pointer.Hex())
 	case bson.D:
 		return c.javaDocLiteral(v, 1)
 	case bson.A:
 		c.imports["import java.util.Arrays;"] = true
 		return fmt.Sprintf("Arrays.asList(%s)", strings.Join(c.javaArrayElems(v), ", "))
 	default:
-		return fmt.Sprintf("%q", fmt.Sprintf("%v", v))
+		return quoteJavaOrJSString(fmt.Sprintf("%v", v))
 	}
 }
 
@@ -1013,18 +1217,67 @@ func (c *codegenCtx) emitGoBody(cmd DocCommand, loc i18n.Locale) string {
 	useRaw := c.style == "raw"
 
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("coll := db.Collection(%q)\n", cmd.Collection))
+	dbVar := "db"
+	if cmd.DB != "" && cmd.DB != c.defaultDB {
+		b.WriteString(fmt.Sprintf("targetDB := db.Client().Database(%q)\n", cmd.DB))
+		dbVar = "targetDB"
+	}
+	b.WriteString(fmt.Sprintf("coll := %s.Collection(%q)\n", dbVar, cmd.Collection))
 
 	if useRaw {
 		c.fallbackRaw = true
 		switch cmd.Op {
 		case "find", "findOne":
 			b.WriteString(fmt.Sprintf("var filter bson.D\n_ = bson.UnmarshalExtJSON([]byte(%q), false, &filter)\n", ejsonStringOrEmpty(cmd.Filter)))
+			hasOpts := len(cmd.Projection) > 0 || len(cmd.Sort) > 0 || (cmd.Skip != nil && *cmd.Skip > 0) || (cmd.Limit != nil && *cmd.Limit > 0 && cmd.Op != "findOne") || cmd.MaxTimeMS > 0
+			if len(cmd.Projection) > 0 {
+				b.WriteString(fmt.Sprintf("var projection bson.D\n_ = bson.UnmarshalExtJSON([]byte(%q), false, &projection)\n", ejsonStringOrEmpty(cmd.Projection)))
+			}
+			if len(cmd.Sort) > 0 {
+				b.WriteString(fmt.Sprintf("var sortDoc bson.D\n_ = bson.UnmarshalExtJSON([]byte(%q), false, &sortDoc)\n", ejsonStringOrEmpty(cmd.Sort)))
+			}
 			if cmd.Op == "findOne" {
+				if hasOpts {
+					c.imports[`"go.mongodb.org/mongo-driver/v2/mongo/options"`] = true
+					b.WriteString("opts := options.FindOne()")
+					if len(cmd.Projection) > 0 {
+						b.WriteString(".\n    SetProjection(projection)")
+					}
+					if len(cmd.Sort) > 0 {
+						b.WriteString(".\n    SetSort(sortDoc)")
+					}
+					if cmd.Skip != nil && *cmd.Skip > 0 {
+						b.WriteString(fmt.Sprintf(".\n    SetSkip(%d)", *cmd.Skip))
+					}
+					b.WriteString("\nvar doc bson.M\nerr := coll.FindOne(ctx, filter, opts).Decode(&doc)")
+					return b.String()
+				}
 				b.WriteString("var doc bson.M\nerr := coll.FindOne(ctx, filter).Decode(&doc)")
 				return b.String()
 			}
-			b.WriteString("cur, err := coll.Find(ctx, filter)\n")
+			if hasOpts {
+				c.imports[`"go.mongodb.org/mongo-driver/v2/mongo/options"`] = true
+				b.WriteString("opts := options.Find()")
+				if len(cmd.Projection) > 0 {
+					b.WriteString(".\n    SetProjection(projection)")
+				}
+				if len(cmd.Sort) > 0 {
+					b.WriteString(".\n    SetSort(sortDoc)")
+				}
+				if cmd.Skip != nil && *cmd.Skip > 0 {
+					b.WriteString(fmt.Sprintf(".\n    SetSkip(%d)", *cmd.Skip))
+				}
+				if cmd.Limit != nil && *cmd.Limit > 0 {
+					b.WriteString(fmt.Sprintf(".\n    SetLimit(%d)", *cmd.Limit))
+				}
+				if cmd.MaxTimeMS > 0 {
+					c.imports[`"time"`] = true
+					b.WriteString(fmt.Sprintf(".\n    SetMaxTime(%d * time.Millisecond)", cmd.MaxTimeMS))
+				}
+				b.WriteString("\ncur, err := coll.Find(ctx, filter, opts)\nif err != nil {\n    return err\n}\nvar rows []bson.M\nerr = cur.All(ctx, &rows)")
+				return b.String()
+			}
+			b.WriteString("cur, err := coll.Find(ctx, filter)\nif err != nil {\n    return err\n}\nvar rows []bson.M\nerr = cur.All(ctx, &rows)")
 			return b.String()
 		}
 	}
@@ -1068,6 +1321,10 @@ func (c *codegenCtx) emitGoBody(cmd DocCommand, loc i18n.Locale) string {
 			if cmd.Limit != nil && *cmd.Limit > 0 {
 				b.WriteString(fmt.Sprintf(".\n    SetLimit(%d)", *cmd.Limit))
 			}
+			if cmd.MaxTimeMS > 0 {
+				c.imports[`"time"`] = true
+				b.WriteString(fmt.Sprintf(".\n    SetMaxTime(%d * time.Millisecond)", cmd.MaxTimeMS))
+			}
 			b.WriteString("\n")
 			b.WriteString("cur, err := coll.Find(ctx, filter, opts)\nif err != nil {\n    return err\n}\nvar rows []bson.M\nerr = cur.All(ctx, &rows)")
 			return b.String()
@@ -1089,8 +1346,24 @@ func (c *codegenCtx) emitGoBody(cmd DocCommand, loc i18n.Locale) string {
 		b.WriteString(fmt.Sprintf("filter := %s\ncount, err := coll.CountDocuments(ctx, filter)", c.goBsonD(cmd.Filter, 0)))
 		return b.String()
 
+	case "estimatedDocumentCount":
+		b.WriteString("count, err := coll.EstimatedDocumentCount(ctx)")
+		return b.String()
+
+	case "distinct":
+		b.WriteString(fmt.Sprintf("filter := %s\nvar values []any\nerr := coll.Distinct(ctx, %q, filter).Decode(&values)", c.goBsonD(cmd.Filter, 0), cmd.Field))
+		return b.String()
+
 	case "insertOne":
 		b.WriteString(fmt.Sprintf("doc := %s\nres, err := coll.InsertOne(ctx, doc)", c.goBsonD(cmd.Document, 0)))
+		return b.String()
+
+	case "insertMany":
+		docs := make([]string, 0, len(cmd.Documents))
+		for _, d := range cmd.Documents {
+			docs = append(docs, c.goBsonD(d, 1))
+		}
+		b.WriteString(fmt.Sprintf("docs := []any{\n    %s,\n}\nres, err := coll.InsertMany(ctx, docs)", strings.Join(docs, ",\n    ")))
 		return b.String()
 
 	case "updateOne", "updateMany":
@@ -1124,10 +1397,27 @@ func (c *codegenCtx) emitGoBody(cmd DocCommand, loc i18n.Locale) string {
 		b.WriteString(fmt.Sprintf("filter := %s\nres, err := coll.%s(ctx, filter)", c.goBsonD(cmd.Filter, 0), fn))
 		return b.String()
 
+	case "createIndex":
+		c.imports[`"go.mongodb.org/mongo-driver/v2/mongo"`] = true
+		b.WriteString(fmt.Sprintf("idxModel := mongo.IndexModel{Keys: %s}\nidxName, err := coll.Indexes().CreateOne(ctx, idxModel)", c.goBsonD(cmd.IndexKeys, 0)))
+		return b.String()
+
+	case "getIndexes":
+		b.WriteString("cur, err := coll.Indexes().List(ctx)\nif err != nil {\n    return err\n}\nvar indexes []bson.M\nerr = cur.All(ctx, &indexes)")
+		return b.String()
+
+	case "drop":
+		b.WriteString("err := coll.Drop(ctx)")
+		return b.String()
+
 	default:
+		if len(cmd.Command) == 0 {
+			c.unsupportedOp = cmd.Op
+			return ""
+		}
 		c.fallbackRaw = true
 		c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
-		return fmt.Sprintf("var cmd bson.D\n_ = bson.UnmarshalExtJSON([]byte(%q), false, &cmd)\nvar res bson.M\nerr := db.RunCommand(ctx, cmd).Decode(&res)", ejsonStringOrEmpty(cmd.Command))
+		return fmt.Sprintf("var cmd bson.D\n_ = bson.UnmarshalExtJSON([]byte(%q), false, &cmd)\nvar res bson.M\nerr := %s.RunCommand(ctx, cmd).Decode(&res)", ejsonStringOrEmpty(cmd.Command), dbVar)
 	}
 }
 
@@ -1174,7 +1464,7 @@ func (c *codegenCtx) goValue(val any, indent int) string {
 		c.mappings["NumberLong → int64"] = true
 		return fmt.Sprintf("int64(%d)", v)
 	case float64:
-		return strconv.FormatFloat(v, 'g', -1, 64)
+		return c.formatGoFloat(v)
 	case bson.ObjectID:
 		c.goNeedMustOID = true
 		c.mappings["ObjectId → bson.ObjectIDFromHex"] = true
@@ -1194,6 +1484,19 @@ func (c *codegenCtx) goValue(val any, indent int) string {
 		return fmt.Sprintf("bson.Timestamp{T: %d, I: %d}", v.T, v.I)
 	case bson.Binary:
 		return fmt.Sprintf("bson.Binary{Subtype: 0x%02x, Data: []byte(%q)}", v.Subtype, string(v.Data))
+	case bson.MinKey:
+		return "bson.MinKey{}"
+	case bson.MaxKey:
+		return "bson.MaxKey{}"
+	case bson.Undefined:
+		return "bson.Undefined{}"
+	case bson.JavaScript:
+		return fmt.Sprintf("bson.JavaScript(%q)", string(v))
+	case bson.Symbol:
+		return fmt.Sprintf("bson.Symbol(%q)", string(v))
+	case bson.DBPointer:
+		c.goNeedMustOID = true
+		return fmt.Sprintf("bson.DBPointer{DB: %q, Pointer: mustObjectID(%q)}", v.DB, v.Pointer.Hex())
 	case bson.D:
 		return c.goBsonD(v, indent)
 	case bson.A:
@@ -1210,19 +1513,24 @@ func (c *codegenCtx) goValue(val any, indent int) string {
 // ---------- Node.js (mongodb 6.x) ----------
 
 func (c *codegenCtx) emitNodeJS(cmd DocCommand, loc i18n.Locale) string {
-	c.imports["const { ObjectId, Decimal128, Long, Int32 } = require('mongodb');"] = true
+	c.imports["const { ObjectId, Decimal128, Long, Int32, Double } = require('mongodb');"] = true
 	if c.style == "raw" {
 		c.fallbackRaw = true
 		c.imports["const { EJSON } = require('bson');"] = true
 	}
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("const coll = db.collection(%q);\n", cmd.Collection))
+	dbVar := "db"
+	if cmd.DB != "" && cmd.DB != c.defaultDB {
+		b.WriteString(fmt.Sprintf("const targetDb = client.db(%s);\n", quoteJavaOrJSString(cmd.DB)))
+		dbVar = "targetDb"
+	}
+	b.WriteString(fmt.Sprintf("const coll = %s.collection(%s);\n", dbVar, quoteJavaOrJSString(cmd.Collection)))
 
 	switch cmd.Op {
 	case "find", "findOne":
 		fStr := c.jsDoc(cmd.Filter, 0)
 		if c.style == "raw" {
-			fStr = fmt.Sprintf("EJSON.parse(%q)", ejsonStringOrEmpty(cmd.Filter))
+			fStr = fmt.Sprintf("EJSON.parse(%s)", quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Filter)))
 		}
 		if cmd.Op == "findOne" {
 			b.WriteString(fmt.Sprintf("const doc = await coll.findOne(%s", fStr))
@@ -1267,8 +1575,24 @@ func (c *codegenCtx) emitNodeJS(cmd DocCommand, loc i18n.Locale) string {
 		b.WriteString(fmt.Sprintf("const count = await coll.countDocuments(%s);", c.jsDoc(cmd.Filter, 0)))
 		return b.String()
 
+	case "estimatedDocumentCount":
+		b.WriteString("const count = await coll.estimatedDocumentCount();")
+		return b.String()
+
+	case "distinct":
+		b.WriteString(fmt.Sprintf("const values = await coll.distinct(%s, %s);", quoteJavaOrJSString(cmd.Field), c.jsDoc(cmd.Filter, 0)))
+		return b.String()
+
 	case "insertOne":
 		b.WriteString(fmt.Sprintf("const res = await coll.insertOne(%s);", c.jsDoc(cmd.Document, 0)))
+		return b.String()
+
+	case "insertMany":
+		docs := make([]string, 0, len(cmd.Documents))
+		for _, d := range cmd.Documents {
+			docs = append(docs, c.jsDoc(d, 1))
+		}
+		b.WriteString(fmt.Sprintf("const res = await coll.insertMany([\n  %s\n]);", strings.Join(docs, ",\n  ")))
 		return b.String()
 
 	case "updateOne", "updateMany":
@@ -1291,11 +1615,31 @@ func (c *codegenCtx) emitNodeJS(cmd DocCommand, loc i18n.Locale) string {
 		b.WriteString(fmt.Sprintf("const res = await coll.%s(%s);", cmd.Op, c.jsDoc(cmd.Filter, 0)))
 		return b.String()
 
+	case "createIndex":
+		if len(cmd.IndexOptions) > 0 {
+			b.WriteString(fmt.Sprintf("const idxName = await coll.createIndex(%s, %s);", c.jsDoc(cmd.IndexKeys, 0), c.jsDoc(cmd.IndexOptions, 0)))
+		} else {
+			b.WriteString(fmt.Sprintf("const idxName = await coll.createIndex(%s);", c.jsDoc(cmd.IndexKeys, 0)))
+		}
+		return b.String()
+
+	case "getIndexes":
+		b.WriteString("const indexes = await coll.listIndexes().toArray();")
+		return b.String()
+
+	case "drop":
+		b.WriteString("const dropped = await coll.drop();")
+		return b.String()
+
 	default:
+		if len(cmd.Command) == 0 {
+			c.unsupportedOp = cmd.Op
+			return ""
+		}
 		c.fallbackRaw = true
 		c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
 		c.imports["const { EJSON } = require('bson');"] = true
-		return fmt.Sprintf("const res = await db.command(EJSON.parse(%q));", ejsonStringOrEmpty(cmd.Command))
+		return fmt.Sprintf("const res = await %s.command(EJSON.parse(%s));", dbVar, quoteJavaOrJSString(ejsonStringOrEmpty(cmd.Command)))
 	}
 }
 
@@ -1333,14 +1677,14 @@ func (c *codegenCtx) jsValue(val any, indent int) string {
 	case bool:
 		return strconv.FormatBool(v)
 	case string:
-		return fmt.Sprintf("%q", v)
+		return quoteJavaOrJSString(v)
 	case int32:
 		return strconv.FormatInt(int64(v), 10)
 	case int64:
 		c.mappings["NumberLong → Long.fromString"] = true
 		return fmt.Sprintf("Long.fromString(%q)", strconv.FormatInt(v, 10))
 	case float64:
-		return strconv.FormatFloat(v, 'g', -1, 64)
+		return formatJSFloat(v)
 	case bson.ObjectID:
 		c.mappings["ObjectId → new ObjectId(...)"] = true
 		return fmt.Sprintf("new ObjectId(%q)", v.Hex())
@@ -1352,7 +1696,34 @@ func (c *codegenCtx) jsValue(val any, indent int) string {
 		return fmt.Sprintf("Decimal128.fromString(%q)", v.String())
 	case bson.Regex:
 		c.mappings["Regex → RegExp"] = true
-		return fmt.Sprintf("new RegExp(%q, %q)", v.Pattern, v.Options)
+		return fmt.Sprintf("new RegExp(%s, %s)", quoteJavaOrJSString(v.Pattern), quoteJavaOrJSString(v.Options))
+	case bson.Timestamp:
+		c.imports["const { Timestamp } = require('bson');"] = true
+		return fmt.Sprintf("new Timestamp({ t: %d, i: %d })", v.T, v.I)
+	case bson.Binary:
+		if v.Subtype == 0x04 && len(v.Data) == 16 {
+			c.imports["const { UUID } = require('bson');"] = true
+			return fmt.Sprintf("new UUID(%q)", formatCodegenUUIDBytes(v.Data))
+		}
+		c.imports["const { Binary } = require('bson');"] = true
+		return fmt.Sprintf("new Binary(Buffer.from(%q, 'base64'), %d)", encodeBase64(v.Data), v.Subtype)
+	case bson.MinKey:
+		c.imports["const { MinKey } = require('bson');"] = true
+		return "new MinKey()"
+	case bson.MaxKey:
+		c.imports["const { MaxKey } = require('bson');"] = true
+		return "new MaxKey()"
+	case bson.Undefined:
+		return "undefined"
+	case bson.JavaScript:
+		c.imports["const { Code } = require('bson');"] = true
+		return fmt.Sprintf("new Code(%s)", quoteJavaOrJSString(string(v)))
+	case bson.Symbol:
+		c.imports["const { BSONSymbol } = require('bson');"] = true
+		return fmt.Sprintf("new BSONSymbol(%s)", quoteJavaOrJSString(string(v)))
+	case bson.DBPointer:
+		c.imports["const { DBRef, ObjectId } = require('bson');"] = true
+		return fmt.Sprintf("new DBRef(%s, new ObjectId(%q))", quoteJavaOrJSString(v.DB), v.Pointer.Hex())
 	case bson.D:
 		return c.jsDoc(v, indent)
 	case bson.A:
@@ -1362,7 +1733,7 @@ func (c *codegenCtx) jsValue(val any, indent int) string {
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	default:
-		return fmt.Sprintf("%q", fmt.Sprintf("%v", v))
+		return quoteJavaOrJSString(fmt.Sprintf("%v", v))
 	}
 }
 
@@ -1372,7 +1743,12 @@ func (c *codegenCtx) emitPython(cmd DocCommand, loc i18n.Locale) string {
 	c.imports["from datetime import datetime, timezone"] = true
 	c.imports["from bson import ObjectId, Decimal128, Int64"] = true
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("coll = db[%q]\n", cmd.Collection))
+	dbVar := "db"
+	if cmd.DB != "" && cmd.DB != c.defaultDB {
+		b.WriteString(fmt.Sprintf("target_db = db.client[%s]\n", quotePythonString(cmd.DB)))
+		dbVar = "target_db"
+	}
+	b.WriteString(fmt.Sprintf("coll = %s[%s]\n", dbVar, quotePythonString(cmd.Collection)))
 
 	if c.style == "raw" {
 		c.fallbackRaw = true
@@ -1383,7 +1759,7 @@ func (c *codegenCtx) emitPython(cmd DocCommand, loc i18n.Locale) string {
 	case "find", "findOne":
 		fStr := c.pyDoc(cmd.Filter, 0)
 		if c.style == "raw" {
-			fStr = fmt.Sprintf("loads(%q)", ejsonStringOrEmpty(cmd.Filter))
+			fStr = fmt.Sprintf("loads(%s)", quotePythonString(ejsonStringOrEmpty(cmd.Filter)))
 		}
 		if cmd.Op == "findOne" {
 			if len(cmd.Projection) > 0 {
@@ -1405,7 +1781,7 @@ func (c *codegenCtx) emitPython(cmd DocCommand, loc i18n.Locale) string {
 				if isNegativeBson(el.Value) {
 					dir = "-1"
 				}
-				sp = append(sp, fmt.Sprintf("(%q, %s)", el.Key, dir))
+				sp = append(sp, fmt.Sprintf("(%s, %s)", quotePythonString(el.Key), dir))
 			}
 			b.WriteString(fmt.Sprintf(".sort([%s])", strings.Join(sp, ", ")))
 		}
@@ -1433,8 +1809,24 @@ func (c *codegenCtx) emitPython(cmd DocCommand, loc i18n.Locale) string {
 		b.WriteString(fmt.Sprintf("count = coll.count_documents(%s)", c.pyDoc(cmd.Filter, 0)))
 		return b.String()
 
+	case "estimatedDocumentCount":
+		b.WriteString("count = coll.estimated_document_count()")
+		return b.String()
+
+	case "distinct":
+		b.WriteString(fmt.Sprintf("values = coll.distinct(%s, %s)", quotePythonString(cmd.Field), c.pyDoc(cmd.Filter, 0)))
+		return b.String()
+
 	case "insertOne":
 		b.WriteString(fmt.Sprintf("res = coll.insert_one(%s)", c.pyDoc(cmd.Document, 0)))
+		return b.String()
+
+	case "insertMany":
+		docs := make([]string, 0, len(cmd.Documents))
+		for _, d := range cmd.Documents {
+			docs = append(docs, c.pyDoc(d, 1))
+		}
+		b.WriteString(fmt.Sprintf("res = coll.insert_many([\n    %s,\n])", strings.Join(docs, ",\n    ")))
 		return b.String()
 
 	case "updateOne", "updateMany":
@@ -1465,11 +1857,31 @@ func (c *codegenCtx) emitPython(cmd DocCommand, loc i18n.Locale) string {
 		b.WriteString(fmt.Sprintf("res = coll.%s(%s)", fn, c.pyDoc(cmd.Filter, 0)))
 		return b.String()
 
+	case "createIndex":
+		keys := make([]string, 0, len(cmd.IndexKeys))
+		for _, el := range cmd.IndexKeys {
+			keys = append(keys, fmt.Sprintf("(%s, %s)", quotePythonString(el.Key), c.pyValue(el.Value, 0)))
+		}
+		b.WriteString(fmt.Sprintf("idx_name = coll.create_index([%s])", strings.Join(keys, ", ")))
+		return b.String()
+
+	case "getIndexes":
+		b.WriteString("indexes = list(coll.list_indexes())")
+		return b.String()
+
+	case "drop":
+		b.WriteString("coll.drop()")
+		return b.String()
+
 	default:
+		if len(cmd.Command) == 0 {
+			c.unsupportedOp = cmd.Op
+			return ""
+		}
 		c.fallbackRaw = true
 		c.addWarning(i18n.TLocale(loc, "mongoql.codegen_raw_fallback"))
 		c.imports["from bson.json_util import loads"] = true
-		return fmt.Sprintf("res = db.command(loads(%q))", ejsonStringOrEmpty(cmd.Command))
+		return fmt.Sprintf("res = %s.command(loads(%s))", dbVar, quotePythonString(ejsonStringOrEmpty(cmd.Command)))
 	}
 }
 
@@ -1510,20 +1922,24 @@ func (c *codegenCtx) pyValue(val any, indent int) string {
 		}
 		return "False"
 	case string:
-		return fmt.Sprintf("%q", v)
+		return quotePythonString(v)
 	case int32:
 		return strconv.FormatInt(int64(v), 10)
 	case int64:
 		c.mappings["NumberLong → Int64"] = true
 		return fmt.Sprintf("Int64(%d)", v)
 	case float64:
-		return strconv.FormatFloat(v, 'g', -1, 64)
+		return formatPyFloat(v)
 	case bson.ObjectID:
 		c.mappings["ObjectId → ObjectId"] = true
 		return fmt.Sprintf("ObjectId(%q)", v.Hex())
 	case bson.DateTime:
 		c.mappings["ISODate → datetime(..., tzinfo=timezone.utc)"] = true
-		return fmt.Sprintf("datetime.fromisoformat(%q)", strings.Replace(v.Time().UTC().Format(time.RFC3339Nano), "Z", "+00:00", 1))
+		tm := v.Time().UTC()
+		if tm.Nanosecond() == 0 {
+			return fmt.Sprintf("datetime.fromisoformat(%q)", tm.Format("2006-01-02T15:04:05+00:00"))
+		}
+		return fmt.Sprintf("datetime.fromisoformat(%q)", tm.Format("2006-01-02T15:04:05.000000+00:00"))
 	case bson.Decimal128:
 		c.mappings["NumberDecimal → Decimal128"] = true
 		return fmt.Sprintf("Decimal128(%q)", v.String())
@@ -1531,7 +1947,34 @@ func (c *codegenCtx) pyValue(val any, indent int) string {
 		c.imports["import re"] = true
 		c.imports["from bson.regex import Regex"] = true
 		c.mappings["Regex → bson.regex.Regex"] = true
-		return fmt.Sprintf("Regex(%q, %q)", v.Pattern, v.Options)
+		return fmt.Sprintf("Regex(%s, %s)", quotePythonString(v.Pattern), quotePythonString(v.Options))
+	case bson.Timestamp:
+		c.imports["from bson.timestamp import Timestamp"] = true
+		return fmt.Sprintf("Timestamp(%d, %d)", v.T, v.I)
+	case bson.Binary:
+		if v.Subtype == 0x04 && len(v.Data) == 16 {
+			c.imports["import uuid"] = true
+			return fmt.Sprintf("uuid.UUID(%q)", formatCodegenUUIDBytes(v.Data))
+		}
+		c.imports["import base64"] = true
+		c.imports["from bson.binary import Binary"] = true
+		return fmt.Sprintf("Binary(base64.b64decode(%q), %d)", encodeBase64(v.Data), v.Subtype)
+	case bson.MinKey:
+		c.imports["from bson.min_key import MinKey"] = true
+		return "MinKey()"
+	case bson.MaxKey:
+		c.imports["from bson.max_key import MaxKey"] = true
+		return "MaxKey()"
+	case bson.Undefined:
+		return "None"
+	case bson.JavaScript:
+		c.imports["from bson.code import Code"] = true
+		return fmt.Sprintf("Code(%s)", quotePythonString(string(v)))
+	case bson.Symbol:
+		return quotePythonString(string(v))
+	case bson.DBPointer:
+		c.imports["from bson.dbref import DBRef"] = true
+		return fmt.Sprintf("DBRef(%s, ObjectId(%q))", quotePythonString(v.DB), v.Pointer.Hex())
 	case bson.D:
 		return c.pyDoc(v, indent)
 	case bson.A:
@@ -1541,7 +1984,7 @@ func (c *codegenCtx) pyValue(val any, indent int) string {
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	default:
-		return fmt.Sprintf("%q", fmt.Sprintf("%v", v))
+		return quotePythonString(fmt.Sprintf("%v", v))
 	}
 }
 
@@ -1564,6 +2007,244 @@ func hasNestedBson(d bson.D) bool {
 		}
 	}
 	return false
+}
+
+func bsonTruthy(v any) (bool, bool) {
+	switch x := v.(type) {
+	case bool:
+		return x, true
+	case int:
+		return x != 0, true
+	case int32:
+		return x != 0, true
+	case int64:
+		return x != 0, true
+	case float64:
+		if math.IsNaN(x) {
+			return true, true
+		}
+		return x != 0, true
+	case nil:
+		return false, true
+	case bson.Decimal128:
+		s := strings.TrimSpace(x.String())
+		return s != "" && s != "0" && s != "0.0", true
+	default:
+		return false, false
+	}
+}
+
+func isSimpleProjectionFlag(v any) (include bool, ok bool) {
+	switch x := v.(type) {
+	case bool:
+		return x, true
+	case int:
+		if x == 0 {
+			return false, true
+		}
+		if x == 1 {
+			return true, true
+		}
+	case int32:
+		if x == 0 {
+			return false, true
+		}
+		if x == 1 {
+			return true, true
+		}
+	case int64:
+		if x == 0 {
+			return false, true
+		}
+		if x == 1 {
+			return true, true
+		}
+	case float64:
+		if !math.IsNaN(x) && !math.IsInf(x, 0) {
+			if x == 0 {
+				return false, true
+			}
+			if x == 1 {
+				return true, true
+			}
+		}
+	}
+	return false, false
+}
+
+func isSimpleProjectionDoc(proj bson.D) bool {
+	for _, el := range proj {
+		if _, ok := isSimpleProjectionFlag(el.Value); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func isSimpleSortDir(v any) (asc bool, ok bool) {
+	n, nok := asInt64Bson(v)
+	if !nok {
+		return false, false
+	}
+	if n == 1 {
+		return true, true
+	}
+	if n == -1 {
+		return false, true
+	}
+	return false, false
+}
+
+func isSimpleSortDoc(sortDoc bson.D) bool {
+	for _, el := range sortDoc {
+		if _, ok := isSimpleSortDir(el.Value); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func formatJavaFloat(v float64) string {
+	if math.IsNaN(v) {
+		return "Double.NaN"
+	}
+	if math.IsInf(v, 1) {
+		return "Double.POSITIVE_INFINITY"
+	}
+	if math.IsInf(v, -1) {
+		return "Double.NEGATIVE_INFINITY"
+	}
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if !strings.ContainsAny(s, ".eE") {
+		s += ".0"
+	}
+	return s
+}
+
+func (c *codegenCtx) formatGoFloat(v float64) string {
+	if math.IsNaN(v) {
+		c.imports[`"math"`] = true
+		return "math.NaN()"
+	}
+	if math.IsInf(v, 1) {
+		c.imports[`"math"`] = true
+		return "math.Inf(1)"
+	}
+	if math.IsInf(v, -1) {
+		c.imports[`"math"`] = true
+		return "math.Inf(-1)"
+	}
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if !strings.ContainsAny(s, ".eE") {
+		return "float64(" + s + ")"
+	}
+	return s
+}
+
+func formatJSFloat(v float64) string {
+	if math.IsNaN(v) {
+		return "NaN"
+	}
+	if math.IsInf(v, 1) {
+		return "Infinity"
+	}
+	if math.IsInf(v, -1) {
+		return "-Infinity"
+	}
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if !strings.ContainsAny(s, ".eE") {
+		return fmt.Sprintf("new Double(%s)", s)
+	}
+	return s
+}
+
+func formatPyFloat(v float64) string {
+	if math.IsNaN(v) {
+		return `float("nan")`
+	}
+	if math.IsInf(v, 1) {
+		return `float("inf")`
+	}
+	if math.IsInf(v, -1) {
+		return `float("-inf")`
+	}
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if !strings.ContainsAny(s, ".eE") {
+		s += ".0"
+	}
+	return s
+}
+
+func quoteJavaOrJSString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				b.WriteString(fmt.Sprintf(`\u%04x`, r))
+			} else if r > 0xFFFF {
+				r1, r2 := utf16.EncodeRune(r)
+				b.WriteString(fmt.Sprintf(`\u%04x\u%04x`, r1, r2))
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+func quotePythonString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				b.WriteString(fmt.Sprintf(`\x%02x`, r))
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+func formatCodegenUUIDBytes(b []byte) string {
+	if len(b) != 16 {
+		return encodeBase64(b)
+	}
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 func isZeroBson(v any) bool {

@@ -31,6 +31,7 @@ import {
 } from '../api/client';
 import { type ConnectionInfo, type GroupInfo, formatBytes, groupsFor } from '../demo/catalog';
 import { pgSqlNamespace, splitPgScope } from '../lib/cell';
+import { formatMongoCollRef } from '../lib/mongoHelpers';
 import { crc16Slot, extractHashTag, quoteRedisArg } from '../lib/sql';
 import type { CapabilityManifest, ChangePlan, InspectTarget, Job } from '../types';
 
@@ -797,7 +798,7 @@ export function InspectorView({
         await new Promise((r) => setTimeout(r, 120));
         setPrecheckRes({
           nonCompliantCount: 74,
-          sampleFindMql: `db.${coll}.find({ $nor: [{ $jsonSchema: ${validatorDraft.replace(/\s+/g, ' ')} }] }).limit(50)`,
+          sampleFindMql: `${formatMongoCollRef(coll)}.find({ $nor: [{ $jsonSchema: ${validatorDraft.replace(/\s+/g, ' ')} }] }).limit(50)`,
           durationMs: 19,
         });
         return;
@@ -849,7 +850,7 @@ export function InspectorView({
       if (demoMode) {
         const stmt =
           action === 'drop'
-            ? `db.${coll}.dropIndex(${JSON.stringify(indexName)})`
+            ? `${formatMongoCollRef(coll)}.dropIndex(${JSON.stringify(indexName)})`
             : `db.runCommand({ collMod: ${JSON.stringify(coll)}, index: { name: ${JSON.stringify(indexName)}, hidden: ${action === 'hide'} } })`;
         setActivePlan({
           id: `demo-idx-${Date.now()}`,

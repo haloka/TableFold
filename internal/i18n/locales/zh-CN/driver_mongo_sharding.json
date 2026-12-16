@@ -212,6 +212,9 @@
   "mongoql.setgen_bad_doc_ejson": "解析文档 EJSON 失败",
   "mongoql.codegen_unsupported_lang": "不支持的驱动代码生成语言 %q",
   "mongoql.codegen_raw_fallback": "检测到复杂表达式，已自动回退为 Raw EJSON / Document 安全写法",
+  "mongoql.codegen_unsupported_op": "代码生成器暂不支持 MongoDB 操作 %q",
+  "mongoql.codegen_multi_stmt_warn": "脚本包含 %d 条语句，当前仅生成第一条集合操作的代码",
+  "mongoql.codegen_spring_db_warn": "该语句指向数据库 %q，请确认 Spring MongoTemplate 绑定的目标数据库一致",
 
   "redisql.no_commands": "没有可执行的 Redis 命令",
   "redisql.parse_unterminated_quote": "第 %d 行：字符串引号未闭合",

@@ -14,6 +14,7 @@ import {
   type Statement,
   type TextChange,
   analyzeSqlCompletion,
+  findEnclosingMongoCall,
   logicalTableIn,
   referencedTables,
   splitStatements,
@@ -595,133 +596,6 @@ function redisCompletionSource(groupsRef: { current: GroupInfo[] }): CompletionS
       }
     }
     return options.length > 0 ? { from: word.from, options } : null;
-  };
-}
-
-function findEnclosingMongoCall(src: string): {
-  collection: string;
-  method: string;
-  argIndex: number;
-  inOpenCall: boolean;
-  chainPrefix: string | null;
-} | null {
-  // Check trailing dot chain after a closed method call: e.g. db.users.find({}).so
-  const chainMatch = src.match(/(?:db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([A-Za-z_]\w*)))\s*(?:\.[A-Za-z_]\w*\s*\([\s\S]*?\))+\s*\.([A-Za-z_]\w*)?$/);
-  if (chainMatch) {
-    // Verify trailing parens are balanced from the end of db.<coll>
-    const dbIdx = src.lastIndexOf('db.');
-    const tail = dbIdx >= 0 ? src.slice(dbIdx) : src;
-    let depth = 0;
-    let inStr: string | null = null;
-    for (let i = 0; i < tail.length; i++) {
-      const ch = tail[i];
-      if (inStr) {
-        if (ch === '\\') {
-          i++;
-          continue;
-        }
-        if (ch === inStr) inStr = null;
-        continue;
-      }
-      if (ch === '"' || ch === "'" || ch === '`') inStr = ch;
-      else if (ch === '(' || ch === '{' || ch === '[') depth++;
-      else if (ch === ')' || ch === '}' || ch === ']') depth--;
-    }
-    if (depth === 0) {
-      return {
-        collection: chainMatch[1] || chainMatch[2] || '',
-        method: '',
-        argIndex: 0,
-        inOpenCall: false,
-        chainPrefix: chainMatch[3] ?? '',
-      };
-    }
-  }
-
-  // Locate most recent db.<coll>.<method>( in current slice
-  const callRegex = /db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([A-Za-z_]\w*))\s*\.([A-Za-z_]\w*)\s*\(/g;
-  let lastMatch: RegExpExecArray | null = null;
-  let m: RegExpExecArray | null;
-  while ((m = callRegex.exec(src)) !== null) {
-    lastMatch = m;
-  }
-  if (!lastMatch) return null;
-
-  const afterOpenParen = src.slice(lastMatch.index + lastMatch[0].length);
-  let parenDepth = 1;
-  let braceDepth = 0;
-  let bracketDepth = 0;
-  let argIndex = 0;
-  let inStr: string | null = null;
-  for (let i = 0; i < afterOpenParen.length; i++) {
-    const ch = afterOpenParen[i];
-    if (inStr) {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (ch === inStr) inStr = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === '`') inStr = ch;
-    else if (ch === '(') parenDepth++;
-    else if (ch === ')') parenDepth--;
-    else if (ch === '{') braceDepth++;
-    else if (ch === '}') braceDepth--;
-    else if (ch === '[') bracketDepth++;
-    else if (ch === ']') bracketDepth--;
-    else if (ch === ',' && parenDepth === 1 && braceDepth === 0 && bracketDepth === 0) {
-      argIndex++;
-    }
-    if (parenDepth <= 0) break;
-  }
-
-  // Also track chained calls after .find(...) like .sort({ | })
-  let activeMethod = lastMatch[3] || '';
-  if (parenDepth <= 0) {
-    const subCallRegex = /\.([A-Za-z_]\w*)\s*\(/g;
-    let subMatch: RegExpExecArray | null;
-    while ((subMatch = subCallRegex.exec(afterOpenParen)) !== null) {
-      activeMethod = subMatch[1];
-    }
-    // Re-check depth in the tail sub-call
-    const lastSubIdx = afterOpenParen.lastIndexOf('(');
-    if (lastSubIdx >= 0) {
-      let subDepth = 0;
-      let sStr: string | null = null;
-      for (let i = afterOpenParen.lastIndexOf(`.${activeMethod}`); i < afterOpenParen.length; i++) {
-        const ch = afterOpenParen[i];
-        if (sStr) {
-          if (ch === '\\') {
-            i++;
-            continue;
-          }
-          if (ch === sStr) sStr = null;
-          continue;
-        }
-        if (ch === '"' || ch === "'" || ch === '`') sStr = ch;
-        else if (ch === '(') subDepth++;
-        else if (ch === ')') subDepth--;
-      }
-      if (subDepth > 0) {
-        return {
-          collection: lastMatch[1] || lastMatch[2] || '',
-          method: activeMethod,
-          argIndex: 0,
-          inOpenCall: true,
-          chainPrefix: null,
-        };
-      }
-    }
-    return null;
-  }
-
-  return {
-    collection: lastMatch[1] || lastMatch[2] || '',
-    method: activeMethod,
-    argIndex,
-    inOpenCall: true,
-    chainPrefix: null,
   };
 }
 

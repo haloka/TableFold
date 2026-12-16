@@ -1777,7 +1777,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
         ...(props.onMongoInsertDoc && !isView
           ? [{ label: t('explorer.ctxMongoInsertDoc'), disabled: isRo, onSelect: () => props.onMongoInsertDoc!(n.conn.id, dbName, collName) }]
           : []),
-        ...(props.onOpenMongoWatch
+        ...(props.onOpenMongoWatch && !isView
           ? [
               {
                 label: t('explorer.ctxMongoWatchColl'),
@@ -1802,10 +1802,14 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
           : []),
         ...(props.onMongoCollectionAction
           ? [
-              { label: t('explorer.ctxMongoRenameColl'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'rename') },
+              ...(!isView
+                ? [{ label: t('explorer.ctxMongoRenameColl'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'rename') }]
+                : []),
               { label: t('explorer.ctxMongoDuplicateColl'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'duplicate') },
               { label: t('explorer.ctxMongoCreateView'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'createView') },
-              { label: t('explorer.ctxMongoValidateColl'), onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'validate') },
+              ...(!isView
+                ? [{ label: t('explorer.ctxMongoValidateColl'), onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'validate') }]
+                : []),
               ...(!isView ? [{ label: t('explorer.ctxMongoCompactColl'), disabled: isRo, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'compact') }] : []),
               { separator: true } as MenuItem,
               ...(!isView ? [{ label: t('explorer.ctxMongoClearColl'), disabled: isRo, danger: true, onSelect: () => props.onMongoCollectionAction!(n.conn.id, dbName, collName, 'clear') }] : []),

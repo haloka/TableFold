@@ -8,6 +8,7 @@ import (
 
 	"github.com/haloka/TableFold/internal/driver"
 	"github.com/haloka/TableFold/internal/i18n"
+	"github.com/haloka/TableFold/internal/mongoql"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -277,5 +278,170 @@ func TestMongoWatchManager_StopCleansSession(t *testing.T) {
 
 	// Drain final status broadcast and ensure subscriber channel is closed.
 	for range ch {
+	}
+}
+
+func testDbaBsonDMap(d bson.D) map[string]any {
+	m := make(map[string]any, len(d))
+	for _, el := range d {
+		m[el.Key] = el.Value
+	}
+	return m
+}
+
+func TestReviewFixes_RenameCreateViewTtlAndWatch(t *testing.T) {
+	prof := driver.ConnectionProfile{ID: "c-mongo", Name: "prod-rs0", Dialect: driver.DialectMongoDB, Env: driver.EnvProd}
+	drv := stubMongoProfileDriver{p: prof}
+
+	// 1. rename with DropTarget=true must be RiskDestructive with TargetObject=target and warning.
+	renameDropPlan, err := PlanMongoCollectionActionWithLocale(drv, "shop", "orders_tmp", "rename", MongoCollectionActionParams{
+		TargetName: "orders",
+		DropTarget: true,
+	}, i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("rename DropTarget plan failed: %v", err)
+	}
+	if renameDropPlan.Risk != RiskDestructive || renameDropPlan.TargetObject != "orders" || renameDropPlan.ConfirmMode != "conn_and_object" || len(renameDropPlan.Warnings) == 0 {
+		t.Fatalf("unexpected rename DropTarget plan: %+v", renameDropPlan)
+	}
+	renameSafePlan, err := PlanMongoCollectionActionWithLocale(drv, "shop", "orders_tmp", "rename", MongoCollectionActionParams{
+		TargetName: "orders_v2",
+		DropTarget: false,
+	}, i18n.LocaleEN)
+	if err != nil || renameSafePlan.Risk != RiskHigh {
+		t.Fatalf("expected non-dropTarget rename RiskHigh, got %+v err=%v", renameSafePlan, err)
+	}
+
+	// 2. createView preserves 64-bit NumberLong and Double(1.0) through goja re-parse.
+	viewPlan, err := PlanMongoCollectionActionWithLocale(drv, "shop", "orders", "createView", MongoCollectionActionParams{
+		TargetName:    "v_exact",
+		PipelineEJSON: `[{"$match":{"userId":{"$numberLong":"1234567890123456789"},"ratio":{"$numberDouble":"1.0"}}}]`,
+	}, i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("createView exact failed: %v", err)
+	}
+	parsedViewCmds, err := mongoql.ParseScript("shop", viewPlan.CombinedScript)
+	if err != nil || len(parsedViewCmds) != 1 {
+		t.Fatalf("ParseScript(createView) failed: %v (script=%s)", err, viewPlan.CombinedScript)
+	}
+	pipeVal, ok := testDbaBsonDMap(parsedViewCmds[0].Command)["pipeline"].(bson.A)
+	if !ok || len(pipeVal) != 1 {
+		t.Fatalf("unexpected parsed pipeline: %+v", parsedViewCmds[0].Command)
+	}
+	matchDoc := testDbaBsonDMap(testDbaBsonDMap(pipeVal[0].(bson.D))["$match"].(bson.D))
+	if uid, ok := matchDoc["userId"].(int64); !ok || uid != int64(1234567890123456789) {
+		t.Fatalf("expected exact int64 1234567890123456789, got %T %v", matchDoc["userId"], matchDoc["userId"])
+	}
+	if ratio, ok := matchDoc["ratio"].(float64); !ok || ratio != 1.0 {
+		t.Fatalf("expected float64(1.0), got %T %v", matchDoc["ratio"], matchDoc["ratio"])
+	}
+
+	// 3. PlanMongoCreateIndex rejects negative TTL and warns on TTL=0.
+	negTTL := int64(-1)
+	if _, err := PlanMongoCreateIndexWithLocale(drv, "shop", "orders", MongoCreateIndexSpec{
+		Keys:               []MongoCreateIndexKey{{Field: "createdAt", Direction: 1}},
+		ExpireAfterSeconds: &negTTL,
+	}, i18n.LocaleEN); err == nil {
+		t.Fatalf("expected negative TTL to be rejected")
+	}
+	zeroTTL := int64(0)
+	zeroPlan, err := PlanMongoCreateIndexWithLocale(drv, "shop", "orders", MongoCreateIndexSpec{
+		Keys:               []MongoCreateIndexKey{{Field: "createdAt", Direction: 1}},
+		ExpireAfterSeconds: &zeroTTL,
+	}, i18n.LocaleEN)
+	if err != nil || len(zeroPlan.Warnings) == 0 {
+		t.Fatalf("expected zero TTL plan with warning, got %+v err=%v", zeroPlan, err)
+	}
+
+	// 4. buildChangeStreamPipeline preserves envelope dotted keys and qualifies nested $or/$and.
+	pipeline, err := buildChangeStreamPipeline(MongoWatchRequest{
+		OpTypes:          []string{"insert", "update"},
+		MatchFilterEJSON: `{"documentKey._id":"abc","ns.coll":"orders","clusterTime":{"$timestamp":{"t":1,"i":1}},"$or":[{"status":"PAID"},{"amount":{"$gt":10}}]}`,
+	}, i18n.LocaleEN)
+	if err != nil || len(pipeline) != 2 {
+		t.Fatalf("buildChangeStreamPipeline failed: len=%d err=%v", len(pipeline), err)
+	}
+	matchStage := testDbaBsonDMap(pipeline[1].(bson.D)[0].Value.(bson.D))
+	if _, ok := matchStage["documentKey._id"]; !ok {
+		t.Fatalf("documentKey._id was wrongly rewritten: %+v", matchStage)
+	}
+	if _, ok := matchStage["ns.coll"]; !ok {
+		t.Fatalf("ns.coll was wrongly rewritten: %+v", matchStage)
+	}
+	if _, ok := matchStage["clusterTime"]; !ok {
+		t.Fatalf("clusterTime was wrongly rewritten: %+v", matchStage)
+	}
+	orArr := matchStage["$or"].(bson.A)
+	if _, ok := testDbaBsonDMap(orArr[0].(bson.D))["fullDocument.status"]; !ok {
+		t.Fatalf("expected fullDocument.status inside $or, got %+v", orArr[0])
+	}
+
+	// 5. MongoWatchManager monotonic globalSeq across sessions & idle expiry reaper.
+	mgr := NewMongoWatchManager()
+	s1 := &mongoWatchSession{id: "w1", globalSeq: &mgr.globalSeq, status: "listening", subs: make(map[chan MongoWatchBroadcast]struct{})}
+	s2 := &mongoWatchSession{id: "w2", globalSeq: &mgr.globalSeq, status: "listening", subs: make(map[chan MongoWatchBroadcast]struct{}), lastPollAt: time.Now().Add(-time.Hour)}
+	s1.appendEvent(MongoWatchEvent{Summary: "a"})
+	s2.appendEvent(MongoWatchEvent{Summary: "b"})
+	if s1.seq != 1 || s2.seq != 2 {
+		t.Fatalf("expected globally monotonic seq 1, 2 across sessions, got %d, %d", s1.seq, s2.seq)
+	}
+	mgr.mu.Lock()
+	mgr.sessions[s2.id] = s2
+	mgr.mu.Unlock()
+	if !mgr.checkSessionIdleExpired(s2) {
+		t.Fatalf("expected stale unpolled session to expire")
+	}
+	if s2.status != "stopped" {
+		t.Fatalf("expected expired session status=stopped, got %q", s2.status)
+	}
+}
+
+func TestRound2Fixes_DottedDropIndexAndLosslessValidatorPlan(t *testing.T) {
+	prof := driver.ConnectionProfile{ID: "c-mongo", Name: "prod-rs0", Dialect: driver.DialectMongoDB, Env: driver.EnvProd}
+	drv := stubMongoProfileDriver{p: prof}
+
+	// 1. PlanMongoIndexActionWithLocale("drop") on dotted/hyphenated collection must quote getCollection().
+	dropPlan, err := PlanMongoIndexActionWithLocale(drv, "shop", "fs.files", "files_id_1", "drop", i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("dropIndex plan failed: %v", err)
+	}
+	if !strings.Contains(dropPlan.CombinedScript, `db.getCollection("fs.files").dropIndex("files_id_1")`) {
+		t.Fatalf("expected db.getCollection(\"fs.files\").dropIndex, got %q", dropPlan.CombinedScript)
+	}
+	parsedDrop, err := mongoql.ParseScript("shop", dropPlan.CombinedScript)
+	if err != nil || len(parsedDrop) != 1 || parsedDrop[0].Collection != "fs.files" {
+		t.Fatalf("ParseScript(dropIndex) failed: %+v err=%v", parsedDrop, err)
+	}
+
+	// 2. PlanMongoValidatorWithLocale must preserve >2^53 Int64 and Double(10.0) without type/precision loss.
+	valPlan, err := PlanMongoValidatorWithLocale(
+		drv,
+		"shop",
+		"orders-2024",
+		`{"$jsonSchema":{"bsonType":"object","properties":{"bigId":{"$numberLong":"1234567890123456789"},"minScore":{"$numberDouble":"10.0"}}}}`,
+		"strict",
+		"error",
+		i18n.LocaleEN,
+	)
+	if err != nil {
+		t.Fatalf("PlanMongoValidatorWithLocale failed: %v", err)
+	}
+	parsedVal, err := mongoql.ParseScript("shop", valPlan.CombinedScript)
+	if err != nil || len(parsedVal) != 1 {
+		t.Fatalf("ParseScript(collMod validator) failed: %v (script=%s)", err, valPlan.CombinedScript)
+	}
+	cmdMap := testDbaBsonDMap(parsedVal[0].Command)
+	valDoc := testDbaBsonDMap(cmdMap["validator"].(bson.D))
+	schemaDoc := testDbaBsonDMap(valDoc["$jsonSchema"].(bson.D))
+	propsDoc := testDbaBsonDMap(schemaDoc["properties"].(bson.D))
+	if bigID, ok := propsDoc["bigId"].(int64); !ok || bigID != int64(1234567890123456789) {
+		t.Fatalf("expected exact int64 1234567890123456789, got %T %v", propsDoc["bigId"], propsDoc["bigId"])
+	}
+	if minScore, ok := propsDoc["minScore"].(float64); !ok || minScore != 10.0 {
+		t.Fatalf("expected float64(10.0), got %T %v", propsDoc["minScore"], propsDoc["minScore"])
+	}
+	if !strings.Contains(valPlan.CombinedScript, `NumberLong("1234567890123456789")`) ||
+		!strings.Contains(valPlan.CombinedScript, `NumberDouble("10.0")`) {
+		t.Fatalf("expected lossless literals in validator script, got %s", valPlan.CombinedScript)
 	}
 }

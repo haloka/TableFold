@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../i18n';
+import { formatMongoCollRef } from '../lib/mongoHelpers';
 import { Icon } from './Icon';
 import { MongoBsonTree } from './MongoBsonTree';
 import {
@@ -29,7 +30,7 @@ function formatLocalMongoPipeline(collection: string, stages: MongoPipelineStage
     const comma = idx === stages.length - 1 ? '' : ',';
     return st.enabled ? `  { ${st.op}: ${st.body} }${comma}` : `  /* @tf-disabled { ${st.op}: ${st.body} } */`;
   });
-  return `db.${collection}.aggregate([\n${lines.join('\n')}\n])\n`;
+  return `${formatMongoCollRef(collection)}.aggregate([\n${lines.join('\n')}\n])\n`;
 }
 
 const STAGE_OPS = ['$match', '$project', '$group', '$unwind', '$sort', '$limit', '$skip', '$lookup', '$addFields', '$set', '$count', '$out', '$merge'];
@@ -66,8 +67,10 @@ export function MongoPipelineStudio({
   useEffect(() => {
     if (!initialCode.trim() || !/\.aggregate\s*\(/i.test(initialCode)) return;
     if (demoMode) {
-      const m = initialCode.match(/db\.([A-Za-z_]\w*)\.aggregate/);
-      if (m?.[1]) setCollection(m[1]);
+      const mGet = initialCode.match(/db\s*\.\s*getCollection\(\s*(['"])((?:\\.|(?!\1).)*)\1\s*\)\s*\.\s*aggregate/);
+      const mDot = initialCode.match(/db\s*\.\s*([A-Za-z_]\w*)\s*\.\s*aggregate/);
+      if (mGet?.[2]) setCollection(mGet[2]);
+      else if (mDot?.[1]) setCollection(mDot[1]);
       return;
     }
     let live = true;

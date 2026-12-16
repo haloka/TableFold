@@ -20,6 +20,7 @@ import {
   waitForJob,
 } from '../api/client';
 import type { ConnectionInfo } from '../demo/catalog';
+import { formatMongoCollRef } from '../lib/mongoHelpers';
 import type { Job } from '../types';
 
 interface TransferViewProps {
@@ -76,7 +77,7 @@ export function TransferView({
   // --- Subtab 1: Streaming Export ---
   const [expTable, setExpTable] = useState(initialTable || (isRedis ? 'user:10086:profile' : 'orders'));
   const [expSql, setExpSql] = useState(() =>
-    isMongo ? `db.${initialTable || 'orders'}.find({})` : isRedis ? `SCAN 0 MATCH ${initialTable || '*'} COUNT 200` : `SELECT * FROM ${initialTable || 'orders'}`
+    isMongo ? `${formatMongoCollRef(initialTable || 'orders')}.find({})` : isRedis ? `SCAN 0 MATCH ${initialTable || '*'} COUNT 200` : `SELECT * FROM ${initialTable || 'orders'}`
   );
   const [expFormat, setExpFormat] = useState<'csv' | 'jsonl' | 'ejson' | 'sql' | 'redis'>(isMongo ? 'ejson' : isRedis ? 'jsonl' : 'csv');
   const [expOutputPath, setExpOutputPath] = useState(() => `${(initialTable || 'orders').replace(/[^\w-]/g, '_')}.${isMongo ? 'ejson' : isRedis ? 'jsonl' : 'csv'}`);

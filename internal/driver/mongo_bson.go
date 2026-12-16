@@ -616,11 +616,12 @@ func FlattenMongoDocuments(docs []bson.Raw) ([]ResultColumn, []map[string]any, [
 	seq := 0
 
 	recordPath := func(name string, segs []string, depth int, rv bson.RawValue, seenInDoc map[string]bool) {
-		if seenInDoc[name] {
+		segKey := strings.Join(segs, "\x00")
+		if seenInDoc[segKey] {
 			return
 		}
-		seenInDoc[name] = true
-		st := pathMap[name]
+		seenInDoc[segKey] = true
+		st := pathMap[segKey]
 		if st == nil {
 			seq++
 			segsCopy := make([]string, len(segs))
@@ -633,7 +634,7 @@ func FlattenMongoDocuments(docs []bson.Raw) ([]ResultColumn, []map[string]any, [
 				kindCounts: map[CellKind]int{},
 				rawCounts:  map[string]int{},
 			}
-			pathMap[name] = st
+			pathMap[segKey] = st
 		}
 		st.count++
 		env := BSONRawValueToEnvelope(rv)
@@ -714,8 +715,19 @@ func FlattenMongoDocuments(docs []bson.Raw) ([]ResultColumn, []map[string]any, [
 		selected = selected[:MaxMongoFlattenCols]
 	}
 
+	usedNames := make(map[string]bool, len(selected))
 	cols := make([]ResultColumn, len(selected))
 	for i, st := range selected {
+		colName := st.name
+		if usedNames[colName] {
+			alt := strings.Join(st.segs, " → ")
+			if alt == "" || usedNames[alt] {
+				alt = fmt.Sprintf("%s#%d", colName, i+1)
+			}
+			colName = alt
+			st.name = colName
+		}
+		usedNames[colName] = true
 		domKind := dominantKind(st.kindCounts)
 		domType := dominantRaw(st.rawCounts)
 		if domType == "" {
@@ -724,12 +736,13 @@ func FlattenMongoDocuments(docs []bson.Raw) ([]ResultColumn, []map[string]any, [
 		isNum := domKind == CellInt || domKind == CellFloat || domKind == CellDecimal
 		rawNum := domKind == CellDecimal || (domKind == CellInt && st.rawCounts["Int64"] > 0)
 		cols[i] = ResultColumn{
-			Name:       st.name,
-			Type:       domType,
-			Kind:       domKind,
-			Numeric:    isNum,
-			RawNumeric: rawNum,
-			PK:         st.name == "_id",
+			Name:         colName,
+			Type:         domType,
+			Kind:         domKind,
+			Numeric:      isNum,
+			RawNumeric:   rawNum,
+			PK:           len(st.segs) == 1 && st.segs[0] == "_id",
+			PathSegments: st.segs,
 		}
 	}
 

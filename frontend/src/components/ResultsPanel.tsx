@@ -18,6 +18,7 @@ import {
   redisGenerateMutationBackend,
 } from '../api/client';
 import { isCellTruncated, isMissingCell, isMySQLFamily, unwrapCell, usesDoubleQuoteIdent } from '../lib/cell';
+import { ejsonToShellLiteral, formatMongoCollRef, tryEncodeMongoValueToEjson } from '../lib/mongoHelpers';
 import { type ConnectionInfo, formatCount } from '../demo/catalog';
 import { useI18n, type TranslateFn } from '../i18n';
 import type { ApplyMutationItem, HistoryEntry, PendingEdit, QueryRunState, ResultColumn, ResultSet, ResultsView, Row, SelectionStats } from '../types';
@@ -43,10 +44,10 @@ interface ResultsPanelProps {
   onOpenSql: (sql: string, title: string) => void;
   onOpenHistoryEntry?: (entry: HistoryEntry) => void;
   onInsertSql: (sql: string) => void;
-  onRunMongoSnippet?: (mql: string) => void;
-  onMongoInsertDoc?: (collection: string, initialDocEjson?: string) => void;
-  onMongoCloneDoc?: (collection: string, docEjson: string) => void;
-  onMongoReplaceDoc?: (collection: string, docEjson: string) => void;
+  onRunMongoSnippet?: (mql: string, targetDb?: string) => void;
+  onMongoInsertDoc?: (collection: string, initialDocEjson?: string, targetDb?: string) => void;
+  onMongoCloneDoc?: (collection: string, docEjson: string, targetDb?: string) => void;
+  onMongoReplaceDoc?: (collection: string, docEjson: string, targetDb?: string) => void;
   hasRedisScanBack?: boolean;
   onBackToRedisScan?: () => void;
   onOpenRedisKey?: (key: string) => void;
@@ -217,62 +218,32 @@ function ejsonTypeAndValue(ejsonStr: string): { typeLabel: string; val: unknown 
   return { typeLabel: 'Unknown', val: v };
 }
 
-function ejsonToShellLiteral(ejsonStr: string): string {
-  const { val } = ejsonTypeAndValue(ejsonStr);
-  if (val === null) return 'null';
-  if (typeof val === 'boolean' || typeof val === 'number') return String(val);
-  if (typeof val === 'string') return JSON.stringify(val);
-  if (typeof val === 'object' && !Array.isArray(val)) {
-    const obj = val as Record<string, unknown>;
-    if (typeof obj.$oid === 'string') return `ObjectId(${JSON.stringify(obj.$oid)})`;
-    if (typeof obj.$numberLong === 'string') return `NumberLong(${JSON.stringify(obj.$numberLong)})`;
-    if (typeof obj.$numberInt === 'string') return `NumberInt(${obj.$numberInt})`;
-    if (typeof obj.$numberDecimal === 'string') return `NumberDecimal(${JSON.stringify(obj.$numberDecimal)})`;
-    if (typeof obj.$numberDouble === 'string') return `Double(${obj.$numberDouble})`;
-    if (obj.$date !== undefined) {
-      const inner = obj.$date as unknown;
-      let iso = '';
-      if (typeof inner === 'object' && inner !== null && '$numberLong' in inner) {
-        const ms = Number((inner as { $numberLong: string }).$numberLong);
-        iso = Number.isFinite(ms) ? new Date(ms).toISOString() : String((inner as { $numberLong: string }).$numberLong);
-      } else {
-        iso = String(inner);
-      }
-      return `ISODate(${JSON.stringify(iso)})`;
-    }
-    if (obj.$timestamp && typeof obj.$timestamp === 'object') {
-      const ts = obj.$timestamp as { t?: number; i?: number };
-      return `Timestamp(${ts.t ?? 0}, ${ts.i ?? 0})`;
-    }
-    if (obj.$regularExpression && typeof obj.$regularExpression === 'object') {
-      const rx = obj.$regularExpression as { pattern?: string; options?: string };
-      return `RegExp(${JSON.stringify(rx.pattern ?? '')}, ${JSON.stringify(rx.options ?? '')})`;
-    }
+function buildNestedGetFieldExpr(segs: string[]): string {
+  let cur = '"$$ROOT"';
+  for (const s of segs) {
+    cur = `{ $getField: { field: { $literal: ${JSON.stringify(s)} }, input: ${cur} } }`;
   }
-  return ejsonStr;
+  return cur;
 }
 
-function encodeMongoInputToEjson(rawInput: string, targetType: string): string {
-  const t = rawInput.trim();
-  if (targetType === 'Null') return 'null';
-  if (targetType === 'Boolean') return t.toLowerCase() === 'true' ? 'true' : 'false';
-  if (targetType === 'Int32') return JSON.stringify({ $numberInt: String(parseInt(t, 10) || 0) });
-  if (targetType === 'Int64') return JSON.stringify({ $numberLong: /^-?\d+$/.test(t) ? t : '0' });
-  if (targetType === 'Decimal128') return JSON.stringify({ $numberDecimal: t !== '' && !Number.isNaN(Number(t)) ? t : '0' });
-  if (targetType === 'Double') {
-    const numStr = t !== '' && Number.isFinite(Number(t)) ? t : '0.0';
-    return JSON.stringify({ $numberDouble: numStr.includes('.') ? numStr : `${numStr}.0` });
+function buildNestedUnsetFieldExpr(segs: string[]): string {
+  if (segs.length === 1) {
+    return `{ $unsetField: { field: { $literal: ${JSON.stringify(segs[0])} }, input: "$$ROOT" } }`;
   }
-  if (targetType === 'ObjectId') return JSON.stringify({ $oid: t.replace(/^"|"$/g, '') });
-  if (targetType === 'Date') {
-    const ms = Date.parse(t.replace(/^"|"$/g, ''));
-    return JSON.stringify({ $date: { $numberLong: String(Number.isFinite(ms) ? ms : Date.now()) } });
-  }
-  const unquoted = t.startsWith('"') && t.endsWith('"') && t.length >= 2 ? t.slice(1, -1) : t;
-  return JSON.stringify(unquoted);
+  const build = (idx: number, inputExpr: string): string => {
+    const fieldLit = `{ $literal: ${JSON.stringify(segs[idx])} }`;
+    if (idx === segs.length - 1) {
+      return `{ $unsetField: { field: ${fieldLit}, input: ${inputExpr} } }`;
+    }
+    const childInput = `{ $ifNull: [{ $getField: { field: ${fieldLit}, input: ${inputExpr} } }, {}] }`;
+    const childVal = build(idx + 1, childInput);
+    return `{ $setField: { field: ${fieldLit}, input: ${inputExpr}, value: ${childVal} } }`;
+  };
+  return build(0, '"$$ROOT"');
 }
 
-function buildLocalMongoSet(edit: MongoNodeEdit & { collection: string }, guardOld: boolean, t: TranslateFn): MongoGenerateSetResult {
+function buildLocalMongoSet(edit: MongoNodeEdit & { collection: string }, guardOld: boolean, t: TranslateFn, targetDb?: string): MongoGenerateSetResult {
+  const collRef = formatMongoCollRef(edit.collection, targetDb);
   const idLit = ejsonToShellLiteral(edit.docIdEjson);
   const newLit = ejsonToShellLiteral(edit.newValueEjson);
   const dotPath = edit.pathSegments.join('.');
@@ -281,9 +252,16 @@ function buildLocalMongoSet(edit: MongoNodeEdit & { collection: string }, guardO
 
   let filterStr = `{ _id: ${idLit}`;
   if (guardOld) {
-    if (edit.oldMissing) {
-      filterStr += unsafe ? `, $expr: { $not: ["$$ROOT"] }` : `, ${JSON.stringify(dotPath)}: { $exists: false }`;
-    } else if (!unsafe) {
+    if (unsafe) {
+      const getExpr = buildNestedGetFieldExpr(edit.pathSegments);
+      if (edit.oldMissing) {
+        filterStr += `, $expr: { $eq: [{ $type: ${getExpr} }, "missing"] }`;
+      } else {
+        filterStr += `, $expr: { $eq: [${getExpr}, { $literal: ${ejsonToShellLiteral(edit.oldValueEjson)} }] }`;
+      }
+    } else if (edit.oldMissing) {
+      filterStr += `, ${JSON.stringify(dotPath)}: { $exists: false }`;
+    } else {
       filterStr += `, ${JSON.stringify(dotPath)}: ${ejsonToShellLiteral(edit.oldValueEjson)}`;
     }
   }
@@ -294,21 +272,39 @@ function buildLocalMongoSet(edit: MongoNodeEdit & { collection: string }, guardO
   const typeChangeNote = op !== 'unset' && op !== 'push' && !edit.oldMissing && oldType !== newType ? t('results.mongoTypeChange', { old: oldType, new: newType }) : undefined;
 
   if (op === 'unset') {
-    if (unsafe && edit.pathSegments.length === 1) {
+    if (unsafe) {
+      const unsetFilterStr = `{ _id: ${idLit} }`;
       return {
-        statement: `db.${edit.collection}.updateOne(\n  ${filterStr},\n  [{ $replaceWith: { $unsetField: { field: ${JSON.stringify(edit.pathSegments[0])}, input: "$$ROOT" } } }]\n)`,
+        statement: `${collRef}.updateOne(\n  ${unsetFilterStr},\n  [{ $replaceWith: ${buildNestedUnsetFieldExpr(edit.pathSegments)} }]\n)`,
         usedSetField: true,
       };
     }
     return {
-      statement: `db.${edit.collection}.updateOne(\n  ${filterStr},\n  { $unset: { ${JSON.stringify(dotPath)}: "" } }\n)`,
+      statement: `${collRef}.updateOne(\n  ${filterStr},\n  { $unset: { ${JSON.stringify(dotPath)}: "" } }\n)`,
       usedSetField: false,
     };
   }
 
   if (op === 'push') {
+    if (unsafe) {
+      const buildPushRec = (segs: string[], inputExpr: string): string => {
+        const head = segs[0];
+        const fieldLit = `{ $literal: ${JSON.stringify(head)} }`;
+        if (segs.length === 1) {
+          const curField = `{ $getField: { field: ${fieldLit}, input: ${inputExpr} } }`;
+          const arrExpr = `{ $concatArrays: [{ $cond: [{ $isArray: ${curField} }, ${curField}, []] }, [{ $literal: ${newLit} }]] }`;
+          return `{ $setField: { field: ${fieldLit}, input: ${inputExpr}, value: ${arrExpr} } }`;
+        }
+        const subGet = `{ $ifNull: [{ $getField: { field: ${fieldLit}, input: ${inputExpr} } }, {}] }`;
+        return `{ $setField: { field: ${fieldLit}, input: ${inputExpr}, value: ${buildPushRec(segs.slice(1), subGet)} } }`;
+      };
+      return {
+        statement: `${collRef}.updateOne(\n  { _id: ${idLit} },\n  [{ $replaceWith: ${buildPushRec(edit.pathSegments, '"$$ROOT"')} }]\n)`,
+        usedSetField: true,
+      };
+    }
     return {
-      statement: `db.${edit.collection}.updateOne(\n  ${filterStr},\n  { $push: { ${JSON.stringify(dotPath)}: ${newLit} } }\n)`,
+      statement: `${collRef}.updateOne(\n  { _id: ${idLit} },\n  { $push: { ${JSON.stringify(dotPath)}: ${newLit} } }\n)`,
       usedSetField: false,
     };
   }
@@ -316,24 +312,25 @@ function buildLocalMongoSet(edit: MongoNodeEdit & { collection: string }, guardO
   if (unsafe) {
     let expr = `"$$ROOT"`;
     const buildRec = (segs: string[], inputExpr: string): string => {
-      if (segs.length === 1) {
-        return `{ $setField: { field: ${JSON.stringify(segs[0])}, input: ${inputExpr}, value: ${newLit} } }`;
-      }
       const head = segs[0];
-      const subGet = `{ $ifNull: [{ $getField: { field: ${JSON.stringify(head)}, input: ${inputExpr} } }, {}] }`;
+      const fieldLit = `{ $literal: ${JSON.stringify(head)} }`;
+      if (segs.length === 1) {
+        return `{ $setField: { field: ${fieldLit}, input: ${inputExpr}, value: { $literal: ${newLit} } } }`;
+      }
+      const subGet = `{ $ifNull: [{ $getField: { field: ${fieldLit}, input: ${inputExpr} } }, {}] }`;
       const inner = buildRec(segs.slice(1), subGet);
-      return `{ $setField: { field: ${JSON.stringify(head)}, input: ${inputExpr}, value: ${inner} } }`;
+      return `{ $setField: { field: ${fieldLit}, input: ${inputExpr}, value: ${inner} } }`;
     };
     expr = buildRec(edit.pathSegments, `"$$ROOT"`);
     return {
-      statement: `db.${edit.collection}.updateOne(\n  ${filterStr},\n  [{ $replaceWith: ${expr} }]\n)`,
+      statement: `${collRef}.updateOne(\n  ${filterStr},\n  [{ $replaceWith: ${expr} }]\n)`,
       usedSetField: true,
       typeChangeNote,
     };
   }
 
   return {
-    statement: `db.${edit.collection}.updateOne(\n  ${filterStr},\n  { $set: { ${JSON.stringify(dotPath)}: ${newLit} } }\n)`,
+    statement: `${collRef}.updateOne(\n  ${filterStr},\n  { $set: { ${JSON.stringify(dotPath)}: ${newLit} } }\n)`,
     usedSetField: false,
     typeChangeNote,
   };
@@ -382,17 +379,25 @@ export function ResultsPanel(props: ResultsPanelProps) {
   const defaultRedisStringMode = useMemo(() => (rs && isRedisStringType ? detectRedisStringDefaultMode(rs) : 'raw'), [rs, isRedisStringType]);
   const effectiveRedisStringMode = redisStringMode ?? defaultRedisStringMode;
   const [redisAddOpen, setRedisAddOpen] = useState(false);
-  const [mongoEdit, setMongoEdit] = useState<(MongoNodeEdit & { collection: string }) | null>(null);
+  const [mongoEdit, setMongoEdit] = useState<(MongoNodeEdit & { collection: string; sourceDb?: string }) | null>(null);
   const [mongoSetRes, setMongoSetRes] = useState<MongoGenerateSetResult | null>(null);
   const [gridMongoDraft, setGridMongoDraft] = useState<{
     rowIndex: number;
     column: string;
+    pathSegments: string[];
     docIdEjson: string;
     oldValueEjson: string;
     oldMissing: boolean;
     value: string;
     targetType: string;
   } | null>(null);
+
+  const effectiveMongoDb = isMongo && rs?.sourceDb ? rs.sourceDb : db;
+  const needsSiblingDb = Boolean(isMongo && rs?.sourceDb && rs.sourceDb !== db);
+  const isMongoFindResult = Boolean(
+    isMongo && rs?.sourceTable && rs.sourceTable !== '$cmd' && (rs.mongoOp === 'find' || rs.mongoOp === 'findOne')
+  );
+  const isMongoFullDocResult = Boolean(isMongoFindResult && !rs?.mongoHasProjection);
 
   useEffect(() => {
     setFilter('');
@@ -411,13 +416,15 @@ export function ResultsPanel(props: ResultsPanelProps) {
       setMongoSetRes(null);
       return;
     }
+    const editDb = mongoEdit.sourceDb && mongoEdit.sourceDb !== db ? mongoEdit.sourceDb : undefined;
     if (demoMode) {
-      setMongoSetRes(buildLocalMongoSet(mongoEdit, mongoGuardOld, t));
+      setMongoSetRes(buildLocalMongoSet(mongoEdit, mongoGuardOld, t, editDb));
       return;
     }
     let live = true;
     mongoGenerateMutationBackend({
       op: mongoEdit.op ?? 'set',
+      db: editDb,
       collection: mongoEdit.collection,
       docIdEjson: mongoEdit.docIdEjson,
       pathSegments: mongoEdit.pathSegments,
@@ -430,20 +437,21 @@ export function ResultsPanel(props: ResultsPanelProps) {
         if (live) setMongoSetRes(res);
       })
       .catch(() => {
-        if (live) setMongoSetRes(buildLocalMongoSet(mongoEdit, mongoGuardOld, t));
+        if (live) setMongoSetRes(buildLocalMongoSet(mongoEdit, mongoGuardOld, t, editDb));
       });
     return () => {
       live = false;
     };
-  }, [mongoEdit, mongoGuardOld, demoMode, t]);
+  }, [mongoEdit, mongoGuardOld, demoMode, db, t]);
 
   const [mongoDeleteStmt, setMongoDeleteStmt] = useState<string>('');
   useEffect(() => {
-    if (!isMongo || !rs || pendingDeletes.length === 0) {
+    if (!isMongo || !rs || !isMongoFullDocResult || pendingDeletes.length === 0) {
       setMongoDeleteStmt('');
       return;
     }
     const coll = rs.sourceTable || 'collection';
+    const collRef = formatMongoCollRef(coll, needsSiblingDb ? effectiveMongoDb : undefined);
     const docIdsEjson = pendingDeletes
       .map((idx) => {
         const raw = rs.docsEjson?.[idx];
@@ -465,13 +473,14 @@ export function ResultsPanel(props: ResultsPanelProps) {
     }
     const localStmt =
       docIdsEjson.length === 1
-        ? `db.${coll}.deleteOne({ _id: ${ejsonToShellLiteral(docIdsEjson[0])} });`
-        : `db.${coll}.deleteMany({ _id: { $in: [${docIdsEjson.map((id) => ejsonToShellLiteral(id)).join(', ')}] } });`;
+        ? `${collRef}.deleteOne({ _id: ${ejsonToShellLiteral(docIdsEjson[0])} });`
+        : `${collRef}.deleteMany({ _id: { $in: [${docIdsEjson.map((id) => ejsonToShellLiteral(id)).join(', ')}] } });`;
     setMongoDeleteStmt(localStmt);
     if (demoMode) return;
     let live = true;
     mongoGenerateMutationBackend({
       op: 'deleteMany',
+      db: needsSiblingDb ? effectiveMongoDb : undefined,
       collection: coll,
       docIdsEjson,
       guardOld: false,
@@ -485,7 +494,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
     return () => {
       live = false;
     };
-  }, [isMongo, rs, pendingDeletes, demoMode]);
+  }, [isMongo, rs, isMongoFullDocResult, needsSiblingDb, effectiveMongoDb, pendingDeletes, demoMode]);
 
   const rawNumericCols = useMemo(() => {
     const m: Record<string, boolean> = {};
@@ -653,7 +662,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
   };
 
   const handleMongoGridCellEdit = (rowIndex: number, column: string, rawCell: unknown) => {
-    if (!rs?.docsEjson?.[rowIndex]) return;
+    if (!isMongoFindResult || conn.readOnly || !rs?.docsEjson?.[rowIndex]) return;
     let docObj: Record<string, unknown> = {};
     try {
       docObj = JSON.parse(rs.docsEjson[rowIndex]) as Record<string, unknown>;
@@ -665,7 +674,13 @@ export function ResultsPanel(props: ResultsPanelProps) {
       return;
     }
     const docIdEjson = JSON.stringify(docObj._id);
-    const segs = column.split('.');
+    const colMeta = rs.columns.find((c) => c.name === column);
+    const segs =
+      colMeta?.pathSegments && colMeta.pathSegments.length > 0
+        ? colMeta.pathSegments
+        : column in docObj
+          ? [column]
+          : column.split('.');
     let cur: unknown = docObj;
     let missing = isMissingCell(rawCell);
     if (!missing) {
@@ -687,15 +702,16 @@ export function ResultsPanel(props: ResultsPanelProps) {
         ? ''
         : typeof uv === 'string'
           ? uv
-          : formatCell(rawCell, rs.columns.find((c) => c.name === column) ?? { name: column, type: '', numeric: false });
+          : formatCell(rawCell, colMeta ?? { name: column, type: '', numeric: false });
     setGridMongoDraft({
       rowIndex,
       column,
+      pathSegments: segs,
       docIdEjson,
       oldValueEjson,
       oldMissing: missing,
-      value: initText,
-      targetType: missing || decoded.typeLabel === 'Null' || decoded.typeLabel === 'Array' || decoded.typeLabel === 'Object' ? 'String' : decoded.typeLabel,
+      value: missing || decoded.typeLabel === 'Null' ? '' : initText,
+      targetType: missing || decoded.typeLabel === 'Array' || decoded.typeLabel === 'Object' ? 'String' : decoded.typeLabel,
     });
   };
 
@@ -741,6 +757,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
 
   const tryStageDeleteRows = (targetIndices: number[], mode: 'toggle' | 'mark' | 'unmark') => {
     if (!rs || targetIndices.length === 0) return;
+    if (isMongo && (!isMongoFullDocResult || conn.readOnly)) return;
     if (mode === 'unmark') {
       props.onStageDeleteRows(rs.id, targetIndices, 'unmark');
       return;
@@ -928,70 +945,72 @@ export function ResultsPanel(props: ResultsPanelProps) {
       }
     } else if (hasDocs && rs.docsEjson) {
       const coll = rs.sourceTable || 'collection';
-      const collAcc = /^[A-Za-z_]\w*$/.test(coll) ? `db.${coll}` : `db.getCollection(${JSON.stringify(coll)})`;
-      if (rs.sourceTable && rs.sourceTable !== '$cmd' && !conn.readOnly) {
+      const collAcc = formatMongoCollRef(coll, needsSiblingDb ? effectiveMongoDb : undefined);
+      if (isMongoFindResult && !conn.readOnly) {
         items.push({ separator: true });
         if (props.onMongoInsertDoc) {
           items.push({
             label: t('results.mongoInsertDocBtn'),
             icon: 'plus',
-            onSelect: () => props.onMongoInsertDoc!(rs.sourceTable!),
+            onSelect: () => props.onMongoInsertDoc!(rs.sourceTable!, undefined, effectiveMongoDb),
           });
         }
-        if (targetIndices.length === 1 && rs.docsEjson[targetIndices[0]]) {
+        if (isMongoFullDocResult && targetIndices.length === 1 && rs.docsEjson[targetIndices[0]]) {
           const singleEjson = rs.docsEjson[targetIndices[0]];
           if (props.onMongoCloneDoc) {
             items.push({
               label: t('results.mongoCloneDocBtn'),
               icon: 'copy',
-              onSelect: () => props.onMongoCloneDoc!(rs.sourceTable!, singleEjson),
+              onSelect: () => props.onMongoCloneDoc!(rs.sourceTable!, singleEjson, effectiveMongoDb),
             });
           }
           if (props.onMongoReplaceDoc) {
             items.push({
               label: t('results.mongoReplaceDocBtn'),
               icon: 'pencil',
-              onSelect: () => props.onMongoReplaceDoc!(rs.sourceTable!, singleEjson),
+              onSelect: () => props.onMongoReplaceDoc!(rs.sourceTable!, singleEjson, effectiveMongoDb),
             });
           }
         }
-        if (allTargetsDeleted) {
-          items.push({
-            label: t('results.mongoUnstageDeleteBtn'),
-            icon: 'refresh',
-            onSelect: () => tryStageDeleteRows(targetIndices, 'unmark'),
-          });
-        } else {
-          const hasAnyKey = targetIndices.some((idx) => hasReliableRowKey(rs, idx));
-          items.push({
-            label: t('results.mongoStageDeleteBtn', { count: targetIndices.length }),
-            icon: 'trash',
-            danger: true,
-            disabled: !hasAnyKey,
-            hint: !hasAnyKey ? t('results.mongoNoIdGuardWarn') : 'Del',
-            onSelect: () => tryStageDeleteRows(targetIndices, 'mark'),
-          });
-        }
-      }
-      const stmts = targetIndices
-        .map((idx) => {
-          const rawDoc = rs.docsEjson?.[idx];
-          if (!rawDoc) return '';
-          try {
-            const parsed = JSON.parse(rawDoc) as { _id?: unknown };
-            if (parsed._id === undefined) return '';
-            return `${collAcc}.deleteOne({ _id: ${ejsonToShellLiteral(JSON.stringify(parsed._id))} });`;
-          } catch {
-            return '';
+        if (isMongoFullDocResult) {
+          if (allTargetsDeleted) {
+            items.push({
+              label: t('results.mongoUnstageDeleteBtn'),
+              icon: 'refresh',
+              onSelect: () => tryStageDeleteRows(targetIndices, 'unmark'),
+            });
+          } else {
+            const hasAnyKey = targetIndices.some((idx) => hasReliableRowKey(rs, idx));
+            items.push({
+              label: t('results.mongoStageDeleteBtn', { count: targetIndices.length }),
+              icon: 'trash',
+              danger: true,
+              disabled: !hasAnyKey,
+              hint: !hasAnyKey ? t('results.mongoNoIdGuardWarn') : 'Del',
+              onSelect: () => tryStageDeleteRows(targetIndices, 'mark'),
+            });
           }
-        })
-        .filter(Boolean);
-      if (stmts.length > 0) {
-        items.push({
-          label: t('results.ctxMongoDeleteOneNewTab'),
-          icon: 'file',
-          onSelect: () => props.onOpenSql(stmts.join('\n') + '\n', `deleteOne · ${coll}`),
-        });
+          const stmts = targetIndices
+            .map((idx) => {
+              const rawDoc = rs.docsEjson?.[idx];
+              if (!rawDoc) return '';
+              try {
+                const parsed = JSON.parse(rawDoc) as { _id?: unknown };
+                if (parsed._id === undefined) return '';
+                return `${collAcc}.deleteOne({ _id: ${ejsonToShellLiteral(JSON.stringify(parsed._id))} });`;
+              } catch {
+                return '';
+              }
+            })
+            .filter(Boolean);
+          if (stmts.length > 0) {
+            items.push({
+              label: t('results.ctxMongoDeleteOneNewTab'),
+              icon: 'file',
+              onSelect: () => props.onOpenSql(stmts.join('\n') + '\n', `deleteOne · ${coll}`),
+            });
+          }
+        }
       }
     } else if (isRedisScanSet) {
       const keys = targetRows.map((row) => unwrapCell(row.key)).filter((k): k is string | number => k !== null && k !== undefined);
@@ -1191,25 +1210,25 @@ export function ResultsPanel(props: ResultsPanelProps) {
                 ))}
               </div>
             )}
-            {isMongo && rs.sourceTable && rs.sourceTable !== '$cmd' && !conn.readOnly && (
+            {isMongoFindResult && !conn.readOnly && (
               <div style={{ display: 'inline-flex', gap: 4, marginRight: 4 }} role="group">
                 {props.onMongoInsertDoc && (
                   <button
                     type="button"
                     className="btn sm"
-                    onClick={() => props.onMongoInsertDoc!(rs.sourceTable!)}
+                    onClick={() => props.onMongoInsertDoc!(rs.sourceTable!, undefined, effectiveMongoDb)}
                   >
                     <Icon name="plus" size={11} />
                     {t('results.mongoInsertDocBtn')}
                   </button>
                 )}
-                {selectedRowIndices.length === 1 && rs.docsEjson?.[selectedRowIndices[0]] && (
+                {isMongoFullDocResult && selectedRowIndices.length === 1 && rs.docsEjson?.[selectedRowIndices[0]] && (
                   <>
                     {props.onMongoCloneDoc && (
                       <button
                         type="button"
                         className="btn sm"
-                        onClick={() => props.onMongoCloneDoc!(rs.sourceTable!, rs.docsEjson![selectedRowIndices[0]])}
+                        onClick={() => props.onMongoCloneDoc!(rs.sourceTable!, rs.docsEjson![selectedRowIndices[0]], effectiveMongoDb)}
                       >
                         <Icon name="copy" size={11} />
                         {t('results.mongoCloneDocBtn')}
@@ -1219,7 +1238,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
                       <button
                         type="button"
                         className="btn sm"
-                        onClick={() => props.onMongoReplaceDoc!(rs.sourceTable!, rs.docsEjson![selectedRowIndices[0]])}
+                        onClick={() => props.onMongoReplaceDoc!(rs.sourceTable!, rs.docsEjson![selectedRowIndices[0]], effectiveMongoDb)}
                       >
                         <Icon name="pencil" size={11} />
                         {t('results.mongoReplaceDocBtn')}
@@ -1232,7 +1251,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
             {selectedRowIndices.length > 0 && !(isRedisStringType && effectiveRedisStringMode !== 'grid') && (
               <div className="selection-bar" role="group" aria-label={t('results.selectionBarAria')}>
                 <span className="sel-count">{t('results.selectedRowsCount', { count: selectedRowIndices.length })}</span>
-                {((!isMongo && !isRedis && rs.editable) || (isMongo && rs.sourceTable && rs.sourceTable !== '$cmd')) && (() => {
+                {((!isMongo && !isRedis && rs.editable) || isMongoFullDocResult) && (() => {
                   const allSelectedDeleted = selectedRowIndices.every((idx) => pendingDeleteSet.has(idx));
                   const hasAnyKey = selectedRowIndices.some((idx) => hasReliableRowKey(rs, idx));
                   const disabled = !allSelectedDeleted && (conn.readOnly || !hasAnyKey);
@@ -1463,7 +1482,12 @@ export function ResultsPanel(props: ResultsPanelProps) {
                             const k = unwrapCell(rs.rows[rIdx]?.key);
                             if (k !== null && k !== undefined) props.onOpenRedisKey!(String(k));
                           }
-                        : undefined
+                        : isMongo
+                          ? (rIdx, colName) => {
+                              const colMeta = rs.columns.find((c) => c.name === colName);
+                              if (colMeta) setInspected({ col: colMeta, value: rs.rows[rIdx]?.[colName], rowIndex: rIdx });
+                            }
+                          : undefined
                     }
                     rowAction={
                       isRedisScanSet && props.onOpenRedisKey
@@ -1516,7 +1540,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
                             }
                           : undefined
                     }
-                    onMongoCellEdit={hasDocs ? handleMongoGridCellEdit : undefined}
+                    onMongoCellEdit={hasDocs && isMongoFindResult && !conn.readOnly ? handleMongoGridCellEdit : undefined}
                     onInspectCell={(col, value, rowIndex) => setInspected({ col, value, rowIndex })}
                     onSelectionStats={props.onSelectionStats}
                     onCopy={props.onCopy}
@@ -1537,10 +1561,14 @@ export function ResultsPanel(props: ResultsPanelProps) {
                   <MongoBsonTree
                     docsEjson={rs.docsEjson}
                     readOnly={conn.readOnly}
-                    onEditField={(ed) => {
-                      setGridMongoDraft(null);
-                      setMongoEdit({ ...ed, collection: rs.sourceTable || 'collection' });
-                    }}
+                    onEditField={
+                      isMongoFindResult && !conn.readOnly
+                        ? (ed) => {
+                            setGridMongoDraft(null);
+                            setMongoEdit({ ...ed, collection: rs.sourceTable || 'collection', sourceDb: effectiveMongoDb });
+                          }
+                        : undefined
+                    }
                     onCopy={props.onCopy}
                   />
                 </div>
@@ -1761,19 +1789,27 @@ export function ResultsPanel(props: ResultsPanelProps) {
             autoFocus
             className="field mono"
             style={{ height: 24, fontSize: 12, flex: 1, minWidth: 160 }}
-            value={gridMongoDraft.value}
+            disabled={gridMongoDraft.targetType === 'Null'}
+            placeholder={gridMongoDraft.targetType === 'Null' ? 'null' : undefined}
+            value={gridMongoDraft.targetType === 'Null' ? '' : gridMongoDraft.value}
             onChange={(e) => setGridMongoDraft((prev) => (prev ? { ...prev, value: e.target.value } : prev))}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setGridMongoDraft(null);
               if (e.key === 'Enter') {
+                const enc = tryEncodeMongoValueToEjson(gridMongoDraft.value, gridMongoDraft.targetType);
+                if (!enc.ok) {
+                  notifyMsg(t('mongo.invalidFieldValueErr', { type: gridMongoDraft.targetType, err: enc.reason }));
+                  return;
+                }
                 setMongoEdit({
                   docIndex: gridMongoDraft.rowIndex,
                   docIdEjson: gridMongoDraft.docIdEjson,
-                  pathSegments: gridMongoDraft.column.split('.'),
+                  pathSegments: gridMongoDraft.pathSegments,
                   oldValueEjson: gridMongoDraft.oldValueEjson,
                   oldMissing: gridMongoDraft.oldMissing,
-                  newValueEjson: encodeMongoInputToEjson(gridMongoDraft.value, gridMongoDraft.targetType),
+                  newValueEjson: enc.ejson,
                   collection: rs.sourceTable || 'collection',
+                  sourceDb: effectiveMongoDb,
                 });
                 setGridMongoDraft(null);
               }
@@ -1782,14 +1818,20 @@ export function ResultsPanel(props: ResultsPanelProps) {
           <button
             className="btn sm primary"
             onClick={() => {
+              const enc = tryEncodeMongoValueToEjson(gridMongoDraft.value, gridMongoDraft.targetType);
+              if (!enc.ok) {
+                notifyMsg(t('mongo.invalidFieldValueErr', { type: gridMongoDraft.targetType, err: enc.reason }));
+                return;
+              }
               setMongoEdit({
                 docIndex: gridMongoDraft.rowIndex,
                 docIdEjson: gridMongoDraft.docIdEjson,
-                pathSegments: gridMongoDraft.column.split('.'),
+                pathSegments: gridMongoDraft.pathSegments,
                 oldValueEjson: gridMongoDraft.oldValueEjson,
                 oldMissing: gridMongoDraft.oldMissing,
-                newValueEjson: encodeMongoInputToEjson(gridMongoDraft.value, gridMongoDraft.targetType),
+                newValueEjson: enc.ejson,
                 collection: rs.sourceTable || 'collection',
+                sourceDb: effectiveMongoDb,
               });
               setGridMongoDraft(null);
             }}
@@ -1841,8 +1883,9 @@ export function ResultsPanel(props: ResultsPanelProps) {
                     className="btn sm primary"
                     onClick={() => {
                       const stmt = mongoSetRes.statement;
+                      const targetDb = mongoEdit.sourceDb || effectiveMongoDb;
                       setMongoEdit(null);
-                      props.onRunMongoSnippet!(stmt);
+                      props.onRunMongoSnippet!(stmt, targetDb);
                     }}
                   >
                     {t('results.runNowBtn')}
@@ -1890,7 +1933,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
                     onClick={() => {
                       const stmt = mongoDeleteStmt;
                       props.onDiscard(rs.id);
-                      props.onRunMongoSnippet!(stmt);
+                      props.onRunMongoSnippet!(stmt, effectiveMongoDb);
                     }}
                   >
                     {t('results.runNowBtn')}

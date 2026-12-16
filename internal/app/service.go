@@ -2391,7 +2391,7 @@ func (s *TableFoldService) ApplyPlanCtx(ctx context.Context, planID, confirmText
 	}
 	clientAddr := audit.ClientAddrFromContext(ctx, s.mode)
 	profile := drv.Profile()
-	if profile.ReadOnly {
+	if profile.ReadOnly && plan.Risk != dba.RiskRead {
 		audit.Record(ctx, s.store, audit.Entry{
 			ClientAddr: clientAddr,
 			ConnID:     profile.ID,

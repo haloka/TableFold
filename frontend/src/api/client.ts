@@ -2944,6 +2944,7 @@ export async function killMongoOpBackend(connId: string, opId: string): Promise<
 
 export interface MongoGenerateMutationRequest {
   op: 'set' | 'addField' | 'unset' | 'push' | 'insertOne' | 'replaceOne' | 'deleteMany';
+  db?: string;
   collection: string;
   docIdEjson?: string;
   docIdsEjson?: string[];

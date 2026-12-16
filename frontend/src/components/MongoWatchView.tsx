@@ -7,6 +7,7 @@ import {
 } from '../api/client';
 import type { ConnectionInfo } from '../demo/catalog';
 import { useI18n } from '../i18n';
+import { ejsonToShellLiteral, formatMongoCollRef } from '../lib/mongoHelpers';
 import type { CapabilityManifest } from '../types';
 import { Icon } from './Icon';
 
@@ -26,26 +27,6 @@ const MAX_RING_EVENTS = 500;
 function formatWatchTimeMs(ms: number): string {
   const d = new Date(ms);
   return `${d.toTimeString().slice(0, 8)}.${String(d.getMilliseconds()).padStart(3, '0')}`;
-}
-
-function formatWatchCollAccessor(coll: string): string {
-  return /^[A-Za-z_]\w*$/.test(coll) ? `db.${coll}` : `db.getCollection(${JSON.stringify(coll)})`;
-}
-
-function formatWatchIdLiteral(docIdEjson?: string): string {
-  if (!docIdEjson) return '""';
-  try {
-    const parsed = JSON.parse(docIdEjson) as Record<string, unknown>;
-    if (parsed && typeof parsed === 'object' && '$oid' in parsed) {
-      return `ObjectId(${JSON.stringify(String(parsed.$oid))})`;
-    }
-    if (parsed && typeof parsed === 'object' && '$numberLong' in parsed) {
-      return `NumberLong(${JSON.stringify(String(parsed.$numberLong))})`;
-    }
-    return JSON.stringify(parsed);
-  } catch {
-    return docIdEjson;
-  }
 }
 
 function buildDemoWatchEvent(seq: number, coll: string, ops: string[]): MongoWatchEvent {
@@ -116,19 +97,26 @@ export function MongoWatchView({
   const watchIdRef = useRef<string | null>(null);
   const nextSeqRef = useRef<number>(0);
   const demoSeqRef = useRef<number>(1);
+  const seenBySessionRef = useRef<{ sessionKey: string; seqs: Set<number> }>({ sessionKey: '', seqs: new Set() });
 
-  const appendEvents = useCallback((incoming: MongoWatchEvent[]) => {
+  const appendEvents = useCallback((incoming: MongoWatchEvent[], sessionKey: string) => {
     if (incoming.length === 0) return;
+    if (seenBySessionRef.current.sessionKey !== sessionKey) {
+      seenBySessionRef.current = { sessionKey, seqs: new Set() };
+    }
+    const seen = seenBySessionRef.current.seqs;
+    const fresh = incoming.filter((ev) => !seen.has(ev.seq));
+    if (fresh.length === 0) return;
+    for (const ev of fresh) {
+      seen.add(ev.seq);
+    }
     setEvents((prev) => {
-      const seen = new Set(prev.map((x) => x.seq));
-      const fresh = incoming.filter((ev) => !seen.has(ev.seq));
-      if (fresh.length === 0) return prev;
       const combined = [...prev, ...fresh];
       return combined.length > MAX_RING_EVENTS
         ? combined.slice(combined.length - MAX_RING_EVENTS)
         : combined;
     });
-    setSelectedSeq((cur) => cur ?? incoming[0].seq);
+    setSelectedSeq((cur) => cur ?? fresh[0].seq);
   }, []);
 
   const stopActiveWatch = useCallback(async () => {
@@ -155,7 +143,7 @@ export function MongoWatchView({
       setErrMsg(null);
       const timer = setInterval(() => {
         const ev = buildDemoWatchEvent(demoSeqRef.current++, collection, selectedOps);
-        appendEvents([ev]);
+        appendEvents([ev], 'demo');
       }, 3200);
       return () => clearInterval(timer);
     }
@@ -173,7 +161,7 @@ export function MongoWatchView({
           const res = await pollMongoWatchBackend(watchIdRef.current, nextSeqRef.current);
           if (cancelled) return;
           nextSeqRef.current = res.nextSeq;
-          appendEvents(res.events ?? []);
+          appendEvents(res.events ?? [], watchIdRef.current);
           if (res.status === 'paused_timeout') {
             setStatusKind('timeout');
             setListening(false);
@@ -331,7 +319,7 @@ export function MongoWatchView({
             <button
               type="button"
               className="btn sm"
-              onClick={() => appendEvents([buildDemoWatchEvent(demoSeqRef.current++, collection, selectedOps)])}
+              onClick={() => appendEvents([buildDemoWatchEvent(demoSeqRef.current++, collection, selectedOps)], 'demo')}
             >
               <Icon name="zap" size={12} />
               {t('mongo.watchSimulateEventBtn')}
@@ -484,8 +472,8 @@ export function MongoWatchView({
                       type="button"
                       className="btn sm primary"
                       onClick={() => {
-                        const lit = formatWatchIdLiteral(activeEvent.docIdEjson);
-                        onOpenSql(`${formatWatchCollAccessor(collection)}.find({ _id: ${lit} }).limit(1)`, `find · _id`, true);
+                        const lit = activeEvent.docIdDisplay?.trim() || ejsonToShellLiteral(activeEvent.docIdEjson ?? '');
+                        onOpenSql(`${formatMongoCollRef(collection)}.find({ _id: ${lit} }).limit(1)`, `find · _id`, true);
                       }}
                     >
                       <Icon name="arrowUpRight" size={12} />

@@ -212,6 +212,9 @@
   "mongoql.setgen_bad_doc_ejson": "Failed to parse document EJSON",
   "mongoql.codegen_unsupported_lang": "Unsupported codegen target language %q",
   "mongoql.codegen_raw_fallback": "Complex expression fell back to raw EJSON/Document syntax",
+  "mongoql.codegen_unsupported_op": "Code generation does not support MongoDB operation %q",
+  "mongoql.codegen_multi_stmt_warn": "Script contains %d statements; generated code for the first collection operation only",
+  "mongoql.codegen_spring_db_warn": "Statement targets database %q; ensure MongoTemplate is configured for that database",
 
   "redisql.no_commands": "No executable Redis commands",
   "redisql.parse_unterminated_quote": "Line %d: unterminated quoted string",

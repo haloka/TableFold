@@ -414,16 +414,56 @@ function tokenizeSQL(stmt: string, dialect: Dialect = 'mysql'): SqlToken[] {
   return tokens;
 }
 
+const MONGO_READONLY_COMMANDS = new Set([
+  'find',
+  'count',
+  'distinct',
+  'explain',
+  'listCollections',
+  'listIndexes',
+  'collStats',
+  'dbStats',
+  'serverStatus',
+  'replSetGetStatus',
+  'hello',
+  'isMaster',
+  'ismaster',
+  'currentOp',
+  'getParameter',
+  'connectionStatus',
+  'usersInfo',
+  'rolesInfo',
+  'ping',
+  'buildInfo',
+  'balancerStatus',
+]);
+
 export function statementKind(stmt: string, dialect: Dialect = 'mysql'): StatementKind {
   if (dialect === 'mongodb') {
     const clean = stmt.replace(/\/\/[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ');
-    if (/\.\s*(?:drop|dropDatabase|dropIndex|createIndex|createIndexes|createCollection|hideIndex|unhideIndex)\s*\(/.test(clean) || /collMod/.test(clean)) {
+    if (
+      /\.\s*(?:drop|dropDatabase|dropIndex|createIndex|createIndexes|createCollection|createView|renameCollection|compact|validate|setProfilingLevel|hideIndex|unhideIndex)\s*\(/.test(
+        clean
+      ) ||
+      /collMod/.test(clean)
+    ) {
       return 'ddl';
     }
-    if (/\.\s*(?:insertOne|insertMany|updateOne|updateMany|replaceOne|deleteOne|deleteMany)\s*\(/.test(clean) || /\$(?:out|merge)\b/.test(clean)) {
+    if (/\.\s*(?:insertOne|insertMany|updateOne|updateMany|replaceOne|deleteOne|deleteMany|bulkWrite)\s*\(/.test(clean) || /\$(?:out|merge)\b/.test(clean)) {
       return 'write';
     }
-    if (/\.\s*(?:find|findOne|aggregate|countDocuments|estimatedDocumentCount|distinct|getIndexes|stats|explain)\s*\(/.test(clean) || /^use\s+/i.test(clean.trim())) {
+    const runCmdMatch = /\.\s*(?:runCommand|adminCommand)\s*\(\s*\{\s*(?:["']([A-Za-z_]\w*)["']|([A-Za-z_]\w*))\s*:/.exec(clean);
+    if (runCmdMatch) {
+      const cmdName = runCmdMatch[1] || runCmdMatch[2] || '';
+      if (cmdName === 'aggregate') {
+        return /\$(?:out|merge)\b/.test(clean) ? 'write' : 'query';
+      }
+      return MONGO_READONLY_COMMANDS.has(cmdName) ? 'query' : 'ddl';
+    }
+    if (/\.\s*(?:runCommand|adminCommand)\s*\(/.test(clean)) {
+      return 'ddl';
+    }
+    if (/\.\s*(?:find|findOne|aggregate|countDocuments|estimatedDocumentCount|distinct|getIndexes|getCollectionNames|stats|explain)\s*\(/.test(clean) || /^use\s+/i.test(clean.trim())) {
       return 'query';
     }
     return 'other';
@@ -2010,4 +2050,228 @@ export function classifyRedisScript(sql: string): RedisScriptClassification {
     key: extractRedisCommandKey(stmts[0].text),
     commandName: head,
   };
+}
+
+export interface MongoEnclosingCall {
+  collection: string;
+  method: string;
+  argIndex: number;
+  inOpenCall: boolean;
+  chainPrefix: string | null;
+}
+
+export function findEnclosingMongoCall(src: string): MongoEnclosingCall | null {
+  const n = src.length;
+  let stmtStart = 0;
+  let depth = 0;
+  let inStr: string | null = null;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = 0; i < n; i++) {
+    const ch = src[i];
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && src[i + 1] === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inStr) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === inStr) inStr = null;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '/') {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      inStr = ch;
+      continue;
+    }
+    if (ch === '(' || ch === '{' || ch === '[') {
+      depth++;
+      continue;
+    }
+    if (ch === ')' || ch === '}' || ch === ']') {
+      if (depth > 0) depth--;
+      continue;
+    }
+    if (depth === 0) {
+      if (ch === ';') {
+        stmtStart = i + 1;
+      } else if (ch === '\n') {
+        let j = i + 1;
+        while (j < n && (src[j] === ' ' || src[j] === '\t' || src[j] === '\r')) j++;
+        if (src.startsWith('db.', j) || src.startsWith('db[', j) || src.startsWith('use ', j) || src.startsWith('use\t', j)) {
+          stmtStart = j;
+        }
+      }
+    }
+  }
+
+  const active = src.slice(stmtStart);
+  const headerRe = /^\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*(?:db\s*(?:\.\s*getSiblingDB\s*\(\s*["'][^"']*["']\s*\))?)\s*\.\s*(?:getCollection\(\s*["']([^"']+)["']\s*\)|([A-Za-z_]\w*))/;
+  const hm = headerRe.exec(active);
+  if (!hm) return null;
+
+  const collection = hm[1] || hm[2] || '';
+  if (!collection) return null;
+
+  let pos = hm.index + hm[0].length;
+  const len = active.length;
+  let stackDepth = 0;
+  let currentCall: { method: string; argIndex: number } | null = null;
+  let closedCall = false;
+  let afterLastClosePos = pos;
+
+  while (pos < len) {
+    // Skip whitespace & comments at depth 0
+    while (pos < len) {
+      const c = active[pos];
+      if (c === ' ' || c === '\t' || c === '\r' || c === '\n') {
+        pos++;
+      } else if (c === '/' && active[pos + 1] === '/') {
+        const nl = active.indexOf('\n', pos + 2);
+        pos = nl === -1 ? len : nl + 1;
+      } else if (c === '/' && active[pos + 1] === '*') {
+        const end = active.indexOf('*/', pos + 2);
+        pos = end === -1 ? len : end + 2;
+      } else {
+        break;
+      }
+    }
+    if (pos >= len) break;
+    if (active[pos] !== '.') return null;
+    pos++;
+    while (pos < len && (active[pos] === ' ' || active[pos] === '\t' || active[pos] === '\r' || active[pos] === '\n')) pos++;
+
+    const idStart = pos;
+    if (pos < len && /[A-Za-z_]/.test(active[pos])) {
+      pos++;
+      while (pos < len && /\w/.test(active[pos])) pos++;
+    }
+    const ident = active.slice(idStart, pos);
+
+    let afterIdent = pos;
+    while (afterIdent < len && (active[afterIdent] === ' ' || active[afterIdent] === '\t' || active[afterIdent] === '\r' || active[afterIdent] === '\n')) {
+      afterIdent++;
+    }
+
+    if (afterIdent >= len || active[afterIdent] !== '(') {
+      // Partial trailing chain like `db.orders.find({}).so` or `db.orders.find({}).`
+      if (closedCall && afterIdent >= len) {
+        return {
+          collection,
+          method: '',
+          argIndex: 0,
+          inOpenCall: false,
+          chainPrefix: ident,
+        };
+      }
+      return null;
+    }
+
+    if (!ident) return null;
+    currentCall = { method: ident, argIndex: 0 };
+    stackDepth = 1;
+    pos = afterIdent + 1;
+
+    let callInStr: string | null = null;
+    let callLineComment = false;
+    let callBlockComment = false;
+    while (pos < len && stackDepth > 0) {
+      const ch = active[pos];
+      if (callLineComment) {
+        if (ch === '\n') callLineComment = false;
+        pos++;
+        continue;
+      }
+      if (callBlockComment) {
+        if (ch === '*' && active[pos + 1] === '/') {
+          callBlockComment = false;
+          pos += 2;
+          continue;
+        }
+        pos++;
+        continue;
+      }
+      if (callInStr) {
+        if (ch === '\\') {
+          pos += 2;
+          continue;
+        }
+        if (ch === callInStr) callInStr = null;
+        pos++;
+        continue;
+      }
+      if (ch === '/' && active[pos + 1] === '/') {
+        callLineComment = true;
+        pos += 2;
+        continue;
+      }
+      if (ch === '/' && active[pos + 1] === '*') {
+        callBlockComment = true;
+        pos += 2;
+        continue;
+      }
+      if (ch === "'" || ch === '"' || ch === '`') {
+        callInStr = ch;
+        pos++;
+        continue;
+      }
+      if (ch === '(' || ch === '{' || ch === '[') {
+        stackDepth++;
+      } else if (ch === ')' || ch === '}' || ch === ']') {
+        stackDepth--;
+        if (stackDepth === 0) {
+          closedCall = true;
+          currentCall = null;
+          afterLastClosePos = pos + 1;
+          pos++;
+          break;
+        }
+      } else if (ch === ',' && stackDepth === 1 && currentCall) {
+        currentCall.argIndex++;
+      }
+      pos++;
+    }
+    if (stackDepth > 0 && currentCall) {
+      return {
+        collection,
+        method: currentCall.method,
+        argIndex: currentCall.argIndex,
+        inOpenCall: true,
+        chainPrefix: null,
+      };
+    }
+  }
+
+  if (closedCall && stackDepth === 0) {
+    const tailMatch = /^\s*\.([A-Za-z_]\w*)?$/.exec(active.slice(afterLastClosePos));
+    if (tailMatch) {
+      return {
+        collection,
+        method: '',
+        argIndex: 0,
+        inOpenCall: false,
+        chainPrefix: tailMatch[1] ?? '',
+      };
+    }
+  }
+  return null;
 }

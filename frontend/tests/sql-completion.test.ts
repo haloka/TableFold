@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeSqlCompletion, isUnboundedWrite, quoteRedisArg, referencedTables, sortRedisDbs, splitStatements, statementKind, tableAliases, tokenizeRedisArgs } from '../src/lib/sql.ts';
+import { analyzeSqlCompletion, findEnclosingMongoCall, isUnboundedWrite, quoteRedisArg, referencedTables, sortRedisDbs, splitStatements, statementKind, tableAliases, tokenizeRedisArgs } from '../src/lib/sql.ts';
+import {
+  ejsonToShellLiteral,
+  formatJsonPreservingLiterals,
+  parseSimpleFindMql,
+  tryBuildFindMql,
+  tryEncodeMongoValueToEjson,
+} from '../src/lib/mongoHelpers.ts';
 import {
   buildRedisPrefixTree,
   buildRedisSearchPrefixTree,
@@ -294,4 +301,83 @@ test('Redis helpers: natural DB sort, argument quoting, VIEW kind, and namespace
     assert.equal(searchTree[0].keyCount, 2);
     assert.equal(searchTree[0].children.length, 2);
   }
+});
+
+test('MongoDB DDL statementKind, linear findEnclosingMongoCall (no ReDoS), and strict EJSON input encoding', () => {
+  assert.equal(statementKind('db.orders_v2.renameCollection("orders", true)', 'mongodb'), 'ddl');
+  assert.equal(statementKind('db.orders.compact()', 'mongodb'), 'ddl');
+  assert.equal(statementKind('db.createView("v_orders", "orders", [])', 'mongodb'), 'ddl');
+  assert.equal(statementKind('db.orders.validate({ full: true })', 'mongodb'), 'ddl');
+  assert.equal(statementKind('db.runCommand({ drop: "orders" })', 'mongodb'), 'ddl');
+  assert.equal(statementKind('db.adminCommand({ ping: 1 })', 'mongodb'), 'query');
+
+  // Linear completion scanner must finish rapidly on long chained scripts (ReDoS regression).
+  const repeated = Array.from({ length: 20 }, () => 'db.orders.find({}).sort({ _id: -1 }).limit(50)').join('\n') + '\ndb.orders.find({ status: "A" }).so';
+  const t0 = performance.now();
+  const enc = findEnclosingMongoCall(repeated);
+  const elapsedMs = performance.now() - t0;
+  assert.ok(elapsedMs < 50, `findEnclosingMongoCall took ${elapsedMs.toFixed(1)}ms`);
+  assert.deepEqual(enc, {
+    collection: 'orders',
+    method: '',
+    argIndex: 0,
+    inOpenCall: false,
+    chainPrefix: 'so',
+  });
+
+  const openCall = findEnclosingMongoCall('db.getSiblingDB("shop").orders.find({ a: 1 }, { ');
+  assert.deepEqual(openCall, {
+    collection: 'orders',
+    method: 'find',
+    argIndex: 1,
+    inOpenCall: true,
+    chainPrefix: null,
+  });
+
+  // Strict BSON input validation must reject malformed values rather than turning them into 0/{}/[].
+  assert.equal(tryEncodeMongoValueToEjson('1,000', 'Int64').ok, false);
+  assert.equal(tryEncodeMongoValueToEjson('12O', 'Int64').ok, false);
+  assert.equal(tryEncodeMongoValueToEjson('3,5', 'Double').ok, false);
+  assert.equal(tryEncodeMongoValueToEjson('{ city: "Paris" }', 'Object').ok, false);
+  assert.equal(tryEncodeMongoValueToEjson('[1, 2', 'Array').ok, false);
+  assert.deepEqual(tryEncodeMongoValueToEjson('+7', 'Int64'), { ok: true, ejson: '{"$numberLong":"7"}' });
+  assert.deepEqual(tryEncodeMongoValueToEjson('9007199254740993', 'Int64'), { ok: true, ejson: '{"$numberLong":"9007199254740993"}' });
+  assert.deepEqual(tryEncodeMongoValueToEjson('10', 'Double'), { ok: true, ejson: '{"$numberDouble":"10.0"}' });
+  assert.deepEqual(tryEncodeMongoValueToEjson('', 'Null'), { ok: true, ejson: 'null' });
+
+  // Token-preserving JSON pretty-printer keeps 64-bit integers and 10.0 floats exact.
+  const formatted = formatJsonPreservingLiterals('{"_id":1234567890123456789,"price":10.0}', 2);
+  assert.ok(formatted.includes('1234567890123456789'));
+  assert.ok(formatted.includes('10.0'));
+
+  // String fields must preserve leading/trailing whitespace and surrounding quotes verbatim.
+  assert.deepEqual(tryEncodeMongoValueToEjson('  padded  ', 'String'), { ok: true, ejson: '"  padded  "' });
+  assert.deepEqual(tryEncodeMongoValueToEjson(' ', 'String'), { ok: true, ejson: '" "' });
+  assert.deepEqual(tryEncodeMongoValueToEjson('"VIP"', 'String'), { ok: true, ejson: '"\\"VIP\\""' });
+
+  // ejsonToShellLiteral converts Int32, Double, UUID, Binary, and compound objects accurately.
+  assert.equal(ejsonToShellLiteral('{"$numberInt":"42"}'), 'NumberInt(42)');
+  assert.equal(ejsonToShellLiteral('{"$numberDouble":"10.0"}'), 'NumberDouble("10.0")');
+  assert.equal(ejsonToShellLiteral('{"$uuid":"550e8400-e29b-41d4-a716-446655440000"}'), 'UUID("550e8400-e29b-41d4-a716-446655440000")');
+  assert.equal(ejsonToShellLiteral('{"$minKey":1}'), 'MinKey');
+  assert.equal(
+    ejsonToShellLiteral('{"tenant":1,"seq":{"$numberLong":"9007199254740993"}}'),
+    '{ tenant: 1, seq: NumberLong("9007199254740993") }'
+  );
+
+  // MongoFilterBar parser & builder preserve comments/semicolons, support getSiblingDB, and reject injections.
+  const sibSql = '// recent archived orders\ndb.getSiblingDB("archive").getCollection("fs.files").find({ name: /a)b;c/i }).limit(10);';
+  const parsedSib = parseSimpleFindMql(sibSql);
+  assert.ok(parsedSib);
+  assert.equal(parsedSib.hadTrailingSemicolon, true);
+  assert.equal(parsedSib.accessor, 'db.getSiblingDB("archive").getCollection("fs.files")');
+  assert.equal(parsedSib.filter, '{ name: /a)b;c/i }');
+  const rebuilt = tryBuildFindMql(parsedSib, '{ name: "ok" }', '', '', '25');
+  assert.deepEqual(rebuilt, {
+    ok: true,
+    sql: '// recent archived orders\ndb.getSiblingDB("archive").getCollection("fs.files").find({ name: "ok" }).limit(25);',
+  });
+  assert.equal(tryBuildFindMql(parsedSib, '{}); db.orders.drop(); //', '', '', '').ok, false);
+  assert.equal(tryBuildFindMql(parsedSib, '{ a: 1 }, { b: 1 }', '', '', '').ok, false);
+  assert.equal(tryBuildFindMql(parsedSib, '{ a: 1 }', '', '', '10); db.orders.drop()').ok, false);
 });

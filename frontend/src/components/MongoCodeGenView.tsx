@@ -170,7 +170,7 @@ export function MongoCodeGenView({ db, script, demoMode, onCopy }: MongoCodeGenV
         .catch((e) => {
           if (live) {
             setErr(e instanceof Error ? e.message : String(e));
-            setResult(buildDemoDriverCode(db, trimmed, lang, includeImports, style));
+            setResult(null);
             setBusy(false);
           }
         });
@@ -246,8 +246,8 @@ export function MongoCodeGenView({ db, script, demoMode, onCopy }: MongoCodeGenV
           <button
             type="button"
             className="btn sm primary"
-            disabled={!result?.code}
-            onClick={() => result?.code && onCopy(result.code, t('mongo.codegenCopiedToast', { lang: activeLangMeta.label }))}
+            disabled={!result?.code || Boolean(err)}
+            onClick={() => result?.code && !err && onCopy(result.code, t('mongo.codegenCopiedToast', { lang: activeLangMeta.label }))}
           >
             <Icon name="copy" size={12} />
             {t('mongo.codegenCopyBtn')}
@@ -255,7 +255,7 @@ export function MongoCodeGenView({ db, script, demoMode, onCopy }: MongoCodeGenV
           <button
             type="button"
             className="btn sm"
-            disabled={!result?.code}
+            disabled={!result?.code || Boolean(err)}
             onClick={exportFile}
           >
             <Icon name="download" size={12} />

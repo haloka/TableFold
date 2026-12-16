@@ -709,7 +709,7 @@ func buildAddIndexSQL(dialect driver.Dialect, schema, table, idxName string, ix 
 			opts += ", unique: true"
 		}
 		opts += " }"
-		return fmt.Sprintf("db.%s.createIndex({ %s }, %s);", table, strings.Join(keys, ", "), opts), LockNone, false
+		return fmt.Sprintf("%s.createIndex({ %s }, %s);", mongoCollShellAccessor(table), strings.Join(keys, ", "), opts), LockNone, false
 	default: // SQLite: ON <bare_table> is mandatory (schema-prefixed index name optionally before ON)
 		if schema != "" && schema != "main" {
 			qIdx = quoteIdentFor(dialect, schema) + "." + qIdx

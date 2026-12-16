@@ -2,6 +2,7 @@ package mongoql
 
 import (
 	"errors"
+	"math"
 	"strings"
 
 	"github.com/haloka/TableFold/internal/driver"
@@ -57,7 +58,41 @@ var readOnlyRunCommandWhitelist = map[string]bool{
 	"ping":             true,
 	"buildInfo":        true,
 	"balancerStatus":   true,
-	"validate":         true,
+}
+
+func isTruthyBsonOption(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case int:
+		return x != 0
+	case int32:
+		return x != 0
+	case int64:
+		return x != 0
+	case float64:
+		return !math.IsNaN(x) && x != 0
+	case bson.Decimal128:
+		s := strings.TrimSpace(x.String())
+		return s != "" && s != "0" && s != "0.0"
+	case string:
+		s := strings.TrimSpace(strings.ToLower(x))
+		return s == "true" || s == "1"
+	default:
+		return v != nil
+	}
+}
+
+func isNonRepairValidateCommand(cmd DocCommand) bool {
+	if (cmd.Op != "runCommand" && cmd.Op != "adminCommand") || len(cmd.Command) == 0 || cmd.Command[0].Key != "validate" {
+		return false
+	}
+	for _, el := range cmd.Command {
+		if el.Key == "repair" && isTruthyBsonOption(el.Value) {
+			return false
+		}
+	}
+	return true
 }
 
 // PipelineHasWriteStage reports whether an aggregation pipeline ends with or contains $out / $merge.
@@ -119,6 +154,13 @@ func ClassifyRisk(cmd DocCommand) RiskTier {
 			}
 			return RiskRead
 		}
+		if firstKey == "validate" {
+			if isNonRepairValidateCommand(cmd) {
+				// Return RiskLow so validate is always audited while remaining permitted on read-only connections.
+				return RiskLow
+			}
+			return RiskHigh
+		}
 		if readOnlyRunCommandWhitelist[firstKey] {
 			return RiskRead
 		}
@@ -150,7 +192,7 @@ func ValidatePlanCommandWithLocale(cmd DocCommand, profile driver.ConnectionProf
 func validateCommandInternal(cmd DocCommand, profile driver.ConnectionProfile, loc i18n.Locale, allowConfirmedEmptyFilter bool) error {
 	risk := ClassifyRisk(cmd)
 
-	if profile.ReadOnly && risk != RiskRead {
+	if profile.ReadOnly && risk != RiskRead && !isNonRepairValidateCommand(cmd) {
 		if cmd.Op == "aggregate" {
 			if stage, ok := PipelineHasWriteStage(cmd.Pipeline); ok {
 				return guardError{

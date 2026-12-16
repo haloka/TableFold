@@ -21,6 +21,8 @@ export interface ResultColumn {
   provenance?: boolean;
   /** Decimal places for display, from decimal(p,s). */
   scale?: number;
+  /** Exact MongoDB field path segments for safely editing keys containing dots. */
+  pathSegments?: string[];
 }
 
 export interface ResultCursor {
@@ -80,6 +82,9 @@ export interface ResultSet {
   keysetDesc?: boolean;
   estimatedTotal?: number;
   sourceTable?: string;
+  sourceDb?: string;
+  mongoOp?: string;
+  mongoHasProjection?: boolean;
   baseSql?: string;
   editable: boolean;
   primaryKeys: string[];

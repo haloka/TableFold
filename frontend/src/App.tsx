@@ -1083,7 +1083,10 @@ export default function App() {
       resultsHidden: false,
       editorCollapsed: partial.editorCollapsed ?? false,
       inspectTarget: partial.inspectTarget,
+      designerTarget: partial.designerTarget,
       schemaDiffScopeGroup: partial.schemaDiffScopeGroup,
+      watchTarget: partial.watchTarget,
+      monitorTarget: partial.monitorTarget,
     };
     setDocs((ds) => [...ds, next]);
     setActiveId(id);
@@ -1355,7 +1358,8 @@ export default function App() {
           return d;
         }
         const c = connById(d.connId);
-        const nextTitle = toolDocTitle(d.kind, c.name, d.inspectTarget, d.designerTarget?.table);
+        const targetLabel = d.kind === 'mongo-watch' ? d.watchTarget?.collection : d.designerTarget?.table;
+        const nextTitle = toolDocTitle(d.kind, c.name, d.inspectTarget, targetLabel);
         if (!nextTitle || nextTitle === d.title) return d;
         changed = true;
         return { ...d, title: nextTitle };
@@ -1412,7 +1416,8 @@ export default function App() {
       patchDoc(targetDoc.id, (d) => {
         const connChanged = d.connId !== nextConnId;
         const nextInspectTarget = d.kind === 'inspector' && (connChanged || d.db !== resolvedDb) ? undefined : d.inspectTarget;
-        const nextTitle = toolDocTitle(d.kind, targetConn.name, nextInspectTarget, d.designerTarget?.table) ?? d.title;
+        const targetLabel = d.kind === 'mongo-watch' ? d.watchTarget?.collection : d.designerTarget?.table;
+        const nextTitle = toolDocTitle(d.kind, targetConn.name, nextInspectTarget, targetLabel) ?? d.title;
         return {
           ...d,
           connId: nextConnId,
@@ -1428,7 +1433,7 @@ export default function App() {
 
   const switchDocContext = (docId: string, nextConnId: string, nextDb?: string) => {
     const targetDoc = docs.find((d) => d.id === docId);
-    if (!targetDoc) return;
+    if (!targetDoc || targetDoc.kind === 'mongo-watch') return;
     const targetConn = connById(nextConnId);
     let resolvedDb: string;
     if (nextDb !== undefined) {
@@ -2190,6 +2195,50 @@ export default function App() {
     }
   };
 
+  const runDocScriptWithGuards = (targetDoc: Doc, nextSql: string) => {
+    const targetRun = runs[targetDoc.id];
+    if (targetRun?.running) return;
+    const targetConn = connById(targetDoc.connId);
+    const stmts = splitStatements(nextSql, targetConn.dialect);
+    if (stmts.length === 0) {
+      notify(t('app.noExecutableStmt'));
+      return;
+    }
+    const nextDoc: Doc = { ...targetDoc, sql: nextSql };
+    const blocked = preflight(stmts, {
+      conn: targetConn,
+      db: targetDoc.db,
+      limit: targetDoc.limit ?? 200,
+      lineOf: (o) => lineOf(nextSql, o),
+    });
+    if (blocked) {
+      patchRun(targetDoc.id, (r) => ({
+        ...r,
+        running: false,
+        outcome: blocked,
+        view: { kind: 'messages' },
+        pending: {},
+        pendingDeletes: {},
+        pendingUndo: {},
+      }));
+      return;
+    }
+    const writes = stmts.filter((s) => ['write', 'ddl'].includes(statementKind(s.text, targetConn.dialect)));
+    if (writes.length > 0 && targetConn.env === 'PROD' && !targetConn.readOnly) {
+      setConfirm({
+        conn: targetConn,
+        db: targetDoc.db,
+        title: t('app.confirmProdWriteTitle'),
+        statements: writes.map((s) => s.text.trim()),
+        locate: t('app.confirmProdWriteLocate'),
+        skipped: 0,
+        onConfirm: () => void execute(nextDoc, stmts, nextSql),
+      });
+      return;
+    }
+    void execute(nextDoc, stmts, nextSql);
+  };
+
   const runQuery = (mode: 'current' | 'all') => {
     if (!isQuery || run.running) return;
     const ed = editorRef.current;
@@ -2765,11 +2814,12 @@ export default function App() {
     }
   };
 
-  const runMongoSnippet = (mql: string) => {
+  const runMongoSnippet = (mql: string, targetDb?: string) => {
     if (!isQuery || run.running) return;
     const d = doc;
+    const effectiveDb = targetDb || d.db;
     const stmt: Statement = { text: mql, from: 0, to: mql.length, index: 0 };
-    const blocked = preflight([stmt], { conn, db: d.db, limit: docLimit, lineOf: () => 1 });
+    const blocked = preflight([stmt], { conn, db: effectiveDb, limit: docLimit, lineOf: () => 1 });
     if (blocked) {
       patchRun(d.id, (r) => ({ ...r, running: false, outcome: blocked, view: { kind: 'messages' }, pending: {}, pendingDeletes: {}, pendingUndo: {} }));
       return;
@@ -2790,7 +2840,7 @@ export default function App() {
       );
 
       if (!canAutoRefresh) {
-        await execute(d, [stmt], mql);
+        await execute(effectiveDb === d.db ? d : { ...d, db: effectiveDb }, [stmt], mql);
         return;
       }
 
@@ -2801,14 +2851,14 @@ export default function App() {
       try {
         let writeOut: ExecOutcome;
         if (demoMode) {
-          writeOut = await demoExecuteStatements([stmt], ctxFor(d, ctrl.signal, mql));
+          writeOut = await demoExecuteStatements([stmt], ctxFor({ ...d, db: effectiveDb }, ctrl.signal, mql));
         } else {
           const mui = getMongoUi(d, connById(d.connId));
           writeOut = await mongoRunBackend({
             runId,
             tabId: d.id,
             connId: d.connId,
-            db: d.db,
+            db: effectiveDb,
             script: mql,
             limit: d.limit ?? 200,
             readPref: mui.readPref || undefined,
@@ -2818,6 +2868,20 @@ export default function App() {
         const errMsg = writeOut.messages.find((m) => m.level === 'error');
         const warnMsg = writeOut.messages.find((m) => m.level === 'warn');
         const lastMsg = writeOut.messages[writeOut.messages.length - 1];
+        setHistory((prev) => [
+          {
+            id: `h${Date.now().toString(36)}`,
+            at: Date.now(),
+            docId: d.id,
+            connId: d.connId,
+            db: effectiveDb,
+            sql: mql.trim(),
+            ok: !errMsg && !writeOut.cancelled,
+            durationMs: writeOut.durationMs,
+            rows: writeOut.rowsTotal,
+          },
+          ...prev.slice(0, 199),
+        ]);
         if (errMsg) {
           patchRun(d.id, (r) => ({
             ...r,
@@ -2861,7 +2925,7 @@ export default function App() {
     if (conn.env === 'PROD' && !conn.readOnly) {
       setConfirm({
         conn,
-        db: d.db,
+        db: effectiveDb,
         title: t('app.confirmProdMqlTitle'),
         statements: [mql],
         locate: t('app.confirmProdMqlLocate'),
@@ -3280,7 +3344,13 @@ export default function App() {
       connModalOpen ||
       exportTarget ||
       diffTarget ||
-      createRedisKeyTarget !== null
+      createRedisKeyTarget !== null ||
+      mongoDocModal !== null ||
+      mongoCreateIdxModal !== null ||
+      mongoCollActionModal !== null ||
+      containerDetailTarget !== null ||
+      createContainerTarget !== null ||
+      (typeof document !== 'undefined' && document.querySelector('.modal-backdrop') !== null)
     ) {
       return false;
     }
@@ -3928,10 +3998,10 @@ export default function App() {
                         editorRef.current?.replaceAll(next);
                       }}
                       onRunSql={(next) => {
+                        if (run.running) return;
                         patchDoc(editorDoc.id, (d) => ({ ...d, sql: next }));
                         editorRef.current?.replaceAll(next);
-                        const stmts = splitStatements(next, 'mongodb');
-                        if (stmts.length > 0) void execute({ ...editorDoc, sql: next }, stmts, next);
+                        runDocScriptWithGuards(editorDoc, next);
                       }}
                     />
                   )}
@@ -3993,9 +4063,9 @@ export default function App() {
                     setTimeout(() => editorRef.current?.replaceAll(code), 0);
                   }}
                   onRunFull={(code) => {
+                    if (run.running) return;
                     patchDoc(editorDoc.id, (d) => ({ ...d, sql: code }));
-                    const stmt: Statement = { text: code, from: 0, to: code.length, index: 0 };
-                    void execute(editorDoc, [stmt], code);
+                    runDocScriptWithGuards(editorDoc, code);
                   }}
                   onExplain={(code) => {
                     patchDoc(editorDoc.id, (d) => ({ ...d, sql: code }));
@@ -4079,10 +4149,10 @@ export default function App() {
                   onRunMongoSnippet={conn.dialect === 'mongodb' ? runMongoSnippet : undefined}
                   onMongoInsertDoc={
                     conn.dialect === 'mongodb'
-                      ? (coll, initialDocEjson) =>
+                      ? (coll, initialDocEjson, targetDb) =>
                           setMongoDocModal({
                             connId: doc.connId,
-                            db: doc.db,
+                            db: targetDb || doc.db,
                             collection: coll,
                             mode: 'insertOne',
                             selectedDocEjson: initialDocEjson,
@@ -4092,10 +4162,10 @@ export default function App() {
                   }
                   onMongoCloneDoc={
                     conn.dialect === 'mongodb'
-                      ? (coll, docEjson) =>
+                      ? (coll, docEjson, targetDb) =>
                           setMongoDocModal({
                             connId: doc.connId,
-                            db: doc.db,
+                            db: targetDb || doc.db,
                             collection: coll,
                             mode: 'insertOne',
                             selectedDocEjson: docEjson,
@@ -4105,10 +4175,10 @@ export default function App() {
                   }
                   onMongoReplaceDoc={
                     conn.dialect === 'mongodb'
-                      ? (coll, docEjson) =>
+                      ? (coll, docEjson, targetDb) =>
                           setMongoDocModal({
                             connId: doc.connId,
-                            db: doc.db,
+                            db: targetDb || doc.db,
                             collection: coll,
                             mode: 'replaceOne',
                             selectedDocEjson: docEjson,
@@ -4292,6 +4362,7 @@ export default function App() {
               demoMode={demoMode}
               capabilities={capabilitiesByConn[doc.connId]}
               initialNsFilter={doc.monitorTarget?.ns}
+              initialNsRequestSeq={doc.monitorTarget?.requestSeq}
               onCopy={(text, what) => copyText(text).then(() => notify(what))}
               onOpenSql={(sql, title, runNow) => {
                 const id = openDoc({ title, sql, connId: doc.connId, db: doc.db });
@@ -4299,21 +4370,24 @@ export default function App() {
               }}
             />
           )}
-          {doc.kind === 'mongo-watch' && (
-            <MongoWatchView
-              key={`${doc.id}:${doc.connId}:${doc.db}:${doc.watchTarget?.collection ?? ''}`}
-              conn={conn}
-              db={doc.db}
-              collection={doc.watchTarget?.collection || ''}
-              demoMode={demoMode}
-              capabilities={capabilitiesByConn[doc.connId]}
-              onOpenSql={(sql, title, runNow) => {
-                const id = openDoc({ title, sql, connId: doc.connId, db: doc.db });
-                if (runNow) setAutoRun(id);
-              }}
-              onCopy={(text, what) => copyText(text).then(() => notify(what))}
-            />
-          )}
+          {doc.kind === 'mongo-watch' && (() => {
+            const watchDb = doc.watchTarget?.db || doc.db;
+            return (
+              <MongoWatchView
+                key={`${doc.id}:${doc.connId}:${watchDb}:${doc.watchTarget?.collection ?? ''}`}
+                conn={conn}
+                db={watchDb}
+                collection={doc.watchTarget?.collection || ''}
+                demoMode={demoMode}
+                capabilities={capabilitiesByConn[doc.connId]}
+                onOpenSql={(sql, title, runNow) => {
+                  const id = openDoc({ title, sql, connId: doc.connId, db: watchDb });
+                  if (runNow) setAutoRun(id);
+                }}
+                onCopy={(text, what) => copyText(text).then(() => notify(what))}
+              />
+            );
+          })()}
           {doc.kind === 'internals' && (
             <InternalsView
               key={`${doc.id}:${doc.connId}`}
@@ -4529,7 +4603,7 @@ export default function App() {
           group={mongoDocModal.group}
           demoMode={demoMode}
           onInsertToEditor={(mql) => {
-            if (isQuery && doc.connId === mongoDocModal.connId) {
+            if (isQuery && doc.connId === mongoDocModal.connId && doc.db === mongoDocModal.db) {
               insertText(mql);
             } else {
               openDoc({ title: `${mongoDocModal.mode} · ${mongoDocModal.collection}`, connId: mongoDocModal.connId, db: mongoDocModal.db, sql: mql });

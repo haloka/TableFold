@@ -421,3 +421,101 @@ db.orders.deleteMany({});
 		t.Fatalf("expected ReadOnly profile to still block deleteMany in ChangePlan")
 	}
 }
+
+func testBsonDMap(d bson.D) map[string]any {
+	m := make(map[string]any, len(d))
+	for _, el := range d {
+		m[el.Key] = el.Value
+	}
+	return m
+}
+
+func TestReviewFixes_RenameDotValidateRepairAndSetGen(t *testing.T) {
+	// 1. renameCollection with dotted target and dotted source must stay in the same database.
+	renameCmds, err := ParseScriptWithLocale("shop", `
+db.orders.renameCollection("orders.2024", false);
+db.getCollection("fs.files").renameCollection("fs.files_new", true);
+`, i18n.LocaleEN)
+	if err != nil || len(renameCmds) != 2 {
+		t.Fatalf("ParseScript renameCollection failed: len=%d err=%v", len(renameCmds), err)
+	}
+	if to := testBsonDMap(renameCmds[0].Command)["to"]; to != "shop.orders.2024" {
+		t.Fatalf("expected to='shop.orders.2024', got %v", to)
+	}
+	cmd1Map := testBsonDMap(renameCmds[1].Command)
+	if src, to := cmd1Map["renameCollection"], cmd1Map["to"]; src != "shop.fs.files" || to != "shop.fs.files_new" {
+		t.Fatalf("expected shop.fs.files -> shop.fs.files_new, got %v -> %v", src, to)
+	}
+
+	// 2. validate guard: non-repair validate is RiskLow (audited) and allowed on ReadOnly; repair: true/1 is RiskHigh and blocked on ReadOnly.
+	valCmds, err := ParseScriptWithLocale("shop", `
+db.logs.validate({ background: true });
+db.logs.validate({ full: true });
+db.logs.validate({ repair: true });
+db.runCommand({ validate: "logs", repair: 1 });
+`, i18n.LocaleEN)
+	if err != nil || len(valCmds) != 4 {
+		t.Fatalf("ParseScript validate failed: len=%d err=%v", len(valCmds), err)
+	}
+	roProfile := driver.ConnectionProfile{Dialect: driver.DialectMongoDB, Env: driver.EnvProd, ReadOnly: true}
+	for i := 0; i < 2; i++ {
+		if risk := ClassifyRisk(valCmds[i]); risk != RiskLow {
+			t.Fatalf("expected non-repair validate[%d] risk=RiskLow (audited), got %q", i, risk)
+		}
+		if verr := ValidateCommandWithLocale(valCmds[i], roProfile, i18n.LocaleEN); verr != nil {
+			t.Fatalf("expected non-repair validate[%d] allowed on ReadOnly, got %v", i, verr)
+		}
+	}
+	for i := 2; i < 4; i++ {
+		if risk := ClassifyRisk(valCmds[i]); risk != RiskHigh {
+			t.Fatalf("expected repair validate[%d] risk=RiskHigh, got %q", i, risk)
+		}
+		if verr := ValidateCommandWithLocale(valCmds[i], roProfile, i18n.LocaleEN); !errors.Is(verr, ErrReadOnlyViolation) {
+			t.Fatalf("expected repair validate[%d] blocked on ReadOnly with ErrReadOnlyViolation, got %v", i, verr)
+		}
+	}
+
+	// 3. setgen: DB-qualified getSiblingDB, lossless replaceOne _id extraction, and dotted $push via $setField + $concatArrays.
+	repRes, err := GenerateMongoMutation(GenerateMongoMutationRequest{
+		Op:            "replaceOne",
+		DB:            "app_archive",
+		Collection:    "orders",
+		DocumentEJSON: `{"_id": {"$numberLong": "1234567890123456789"}, "price": {"$numberDouble": "10.0"}}`,
+		Locale:        i18n.LocaleEN,
+	})
+	if err != nil {
+		t.Fatalf("replaceOne lossless failed: %v", err)
+	}
+	if !strings.Contains(repRes.Statement, `db.getSiblingDB("app_archive").orders.replaceOne`) ||
+		!strings.Contains(repRes.Statement, `NumberLong("1234567890123456789")`) ||
+		!strings.Contains(repRes.Statement, `NumberDouble("10.0")`) {
+		t.Fatalf("unexpected replaceOne statement:\n%s", repRes.Statement)
+	}
+
+	pushRes, err := GenerateMongoMutation(GenerateMongoMutationRequest{
+		Op:            "push",
+		Collection:    "orders",
+		DocIDEJSON:    `{"$oid":"675a10f2a1b2c3d4e5f60001"}`,
+		PathSegments:  []string{"meta.tags"},
+		NewValueEJSON: `"vip"`,
+		Locale:        i18n.LocaleEN,
+	})
+	if err != nil {
+		t.Fatalf("dotted push failed: %v", err)
+	}
+	if !pushRes.UsedSetField || !strings.Contains(pushRes.Statement, "$setField") || !strings.Contains(pushRes.Statement, "$concatArrays") {
+		t.Fatalf("expected dotted push to use $setField + $concatArrays, got:\n%s", pushRes.Statement)
+	}
+
+	// 4. Pipeline FormatPipeline & ParsePipeline handle dotted/hyphenated collections via getCollection.
+	dottedPipe := FormatPipeline("fs.files", []PipelineStage{
+		{ID: "s1", Op: "$match", Body: `{ length: { $gt: 0 } }`, Enabled: true},
+	})
+	if !strings.Contains(dottedPipe, `db.getCollection("fs.files").aggregate`) {
+		t.Fatalf("expected getCollection in formatted pipeline, got:\n%s", dottedPipe)
+	}
+	parsedDottedPipe, err := ParsePipeline("shop", dottedPipe)
+	if err != nil || parsedDottedPipe.Collection != "fs.files" || len(parsedDottedPipe.Stages) != 1 {
+		t.Fatalf("ParsePipeline(fs.files) failed: %+v err=%v", parsedDottedPipe, err)
+	}
+}

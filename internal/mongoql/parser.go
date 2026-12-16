@@ -821,7 +821,7 @@ function __tfMakeColl(dbName, collName) {
     },
     renameCollection: function(target, dropTarget) {
       var targetStr = String(target || "");
-      var toNs = targetStr.indexOf(".") >= 0 ? targetStr : (dbName + "." + targetStr);
+      var toNs = dbName + "." + targetStr;
       return pushCmd("renameCollection", {
         command: __tfToEjson({
           renameCollection: dbName + "." + collName,

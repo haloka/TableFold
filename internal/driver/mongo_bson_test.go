@@ -145,3 +145,42 @@ func TestFlattenMongoDocumentsTriStateAndCap(t *testing.T) {
 		t.Fatalf("expected %d columns max, got %d", MaxMongoFlattenCols, len(bigCols))
 	}
 }
+
+func TestFlattenMongoDocuments_DottedTopLevelKeyPathSegments(t *testing.T) {
+	dTopDot, _ := bson.Marshal(bson.D{
+		{Key: "_id", Value: int32(1)},
+		{Key: "a.b", Value: "top-level-dotted"},
+		{Key: "a", Value: bson.D{{Key: "b", Value: "nested-value"}}},
+	})
+	dSecond, _ := bson.Marshal(bson.D{
+		{Key: "_id", Value: int32(2)},
+		{Key: "a", Value: bson.D{{Key: "b", Value: "nested-2"}}},
+	})
+
+	cols, rows, _, err := FlattenMongoDocuments([]bson.Raw{dTopDot, dSecond})
+	if err != nil {
+		t.Fatalf("FlattenMongoDocuments failed: %v", err)
+	}
+
+	var topCol, nestedCol *ResultColumn
+	for i := range cols {
+		if len(cols[i].PathSegments) == 1 && cols[i].PathSegments[0] == "a.b" {
+			topCol = &cols[i]
+		}
+		if len(cols[i].PathSegments) == 2 && cols[i].PathSegments[0] == "a" && cols[i].PathSegments[1] == "b" {
+			nestedCol = &cols[i]
+		}
+	}
+	if topCol == nil || nestedCol == nil {
+		t.Fatalf("expected both top-level ['a.b'] and nested ['a','b'] columns without collision, got %+v", cols)
+	}
+	if topCol.Name == nestedCol.Name {
+		t.Fatalf("expected distinct row keys for top-level and nested a.b, both got %q", topCol.Name)
+	}
+	if env, ok := rows[0][topCol.Name].(CellEnvelope); !ok || env.V != "top-level-dotted" {
+		t.Fatalf("expected row[0][%q]=top-level-dotted, got %#v", topCol.Name, rows[0][topCol.Name])
+	}
+	if env, ok := rows[0][nestedCol.Name].(CellEnvelope); !ok || env.V != "nested-value" {
+		t.Fatalf("expected row[0][%q]=nested-value, got %#v", nestedCol.Name, rows[0][nestedCol.Name])
+	}
+}

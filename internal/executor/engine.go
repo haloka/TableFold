@@ -76,8 +76,11 @@ type ResultSet struct {
 	KeysetColumn   string                `json:"keysetColumn,omitempty"`
 	KeysetDesc     bool                  `json:"keysetDesc,omitempty"`
 	EstimatedTotal *int64                `json:"estimatedTotal,omitempty"`
-	SourceTable    string                `json:"sourceTable,omitempty"`
-	Editable       bool                  `json:"editable"`
+	SourceTable        string                `json:"sourceTable,omitempty"`
+	SourceDB           string                `json:"sourceDb,omitempty"`
+	MongoOp            string                `json:"mongoOp,omitempty"`
+	MongoHasProjection bool                  `json:"mongoHasProjection,omitempty"`
+	Editable           bool                  `json:"editable"`
 	PrimaryKeys    []string              `json:"primaryKeys"`
 	UniqueKeys     [][]string            `json:"uniqueKeys"`
 	ShardsHit      int                   `json:"shardsHit,omitempty"`

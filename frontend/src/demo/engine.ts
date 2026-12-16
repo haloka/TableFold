@@ -473,6 +473,15 @@ function runMongoDemo(stmt: Statement, ctx: ExecContext, resultIndex: number): S
     { name: 'createdAt', type: 'Date', numeric: false },
   ];
 
+  const mongoOp = /\.aggregate\s*\(/.test(code)
+    ? 'aggregate'
+    : /\.findOne\s*\(/.test(code)
+      ? 'findOne'
+      : /\.find\s*\(/.test(code)
+        ? 'find'
+        : 'other';
+  const findProjMatch = /\.find(?:One)?\s*\([^,)]*,\s*\{/.test(code) || /\.project(?:ion)?\s*\(\s*\{/.test(code);
+
   return {
     resultSet: {
       id: uid('rs'),
@@ -484,9 +493,12 @@ function runMongoDemo(stmt: Statement, ctx: ExecContext, resultIndex: number): S
       docsEjson,
       hasMore: false,
       editable: false,
-      primaryKeys: ['_id'],
+      primaryKeys: mongoOp === 'find' || mongoOp === 'findOne' ? ['_id'] : [],
       uniqueKeys: [],
       sourceTable: coll,
+      sourceDb: ctx.db,
+      mongoOp,
+      mongoHasProjection: findProjMatch,
       baseSql: stmt.text,
       durationMs: 14,
     },
@@ -1110,7 +1122,14 @@ export function preflight(stmts: Statement[], ctx: Omit<ExecContext, 'signal'>):
   const t = getT();
   if (ctx.conn.dialect === 'mongodb') {
     const badMongo = ctx.conn.readOnly
-      ? stmts.filter((s) => /\.(insertOne|insertMany|updateOne|updateMany|replaceOne|deleteOne|deleteMany|drop|createIndex|dropIndex|bulkWrite)\s*\(/i.test(s.text) || /\$out|\$merge/.test(s.text))
+      ? stmts.filter(
+          (s) =>
+            /\.(insertOne|insertMany|updateOne|updateMany|replaceOne|deleteOne|deleteMany|drop|dropDatabase|createIndex|createIndexes|dropIndex|hideIndex|unhideIndex|createCollection|createView|renameCollection|compact|setProfilingLevel|bulkWrite)\s*\(/i.test(
+              s.text
+            ) ||
+            /\$out|\$merge/.test(s.text) ||
+            /\.validate\s*\([\s\S]*?\brepair\s*:\s*(?:true|[1-9])/i.test(s.text)
+        )
       : ctx.conn.env === 'PROD'
         ? stmts.filter((s) => /\.(updateMany|deleteMany)\s*\(\s*\{\s*\}/i.test(s.text))
         : [];

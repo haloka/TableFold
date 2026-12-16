@@ -1066,20 +1066,27 @@ func buildMongoResultSet(connID string, cmd DocCommand, stmtIdx int, docs []bson
 	if title == "" || title == "$cmd" {
 		title = cmd.Op
 	}
+	pks := []string{}
+	if cmd.Op == "find" || cmd.Op == "findOne" {
+		pks = []string{"_id"}
+	}
 	return &executor.ResultSet{
-		ID:          fmt.Sprintf("rs-mongo-%d-%d", stmtIdx, time.Now().UnixNano()),
-		Title:       title,
-		StmtIndex:   stmtIdx,
-		StmtLine:    cmd.Line,
-		Columns:     cols,
-		Rows:        rows,
-		HasMore:     hasMore,
-		SourceTable: cmd.Collection,
-		Editable:    false, // Mongo uses dedicated $set generator instead of SQL grid updates
-		PrimaryKeys: []string{"_id"},
-		UniqueKeys:  [][]string{},
-		DurationMs:  time.Since(t0).Milliseconds(),
-		DocsEJSON:   docsEJSON,
+		ID:                 fmt.Sprintf("rs-mongo-%d-%d", stmtIdx, time.Now().UnixNano()),
+		Title:              title,
+		StmtIndex:          stmtIdx,
+		StmtLine:           cmd.Line,
+		Columns:            cols,
+		Rows:               rows,
+		HasMore:            hasMore,
+		SourceTable:        cmd.Collection,
+		SourceDB:           cmd.DB,
+		MongoOp:            cmd.Op,
+		MongoHasProjection: len(cmd.Projection) > 0,
+		Editable:           false, // Mongo uses dedicated $set generator instead of SQL grid updates
+		PrimaryKeys:        pks,
+		UniqueKeys:         [][]string{},
+		DurationMs:         time.Since(t0).Milliseconds(),
+		DocsEJSON:          docsEJSON,
 	}, nil
 }
 

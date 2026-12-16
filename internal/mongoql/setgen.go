@@ -11,6 +11,7 @@ import (
 
 // GenerateSetRequest describes a double-click edit on a MongoDB document field/node.
 type GenerateSetRequest struct {
+	DB            string      `json:"db,omitempty"`
 	Collection    string      `json:"collection"`
 	DocIDEJSON    string      `json:"docIdEjson"`
 	Path          string      `json:"path"`
@@ -95,7 +96,7 @@ func GenerateSet(req GenerateSetRequest) (GenerateSetResult, error) {
 		}
 	}
 
-	collRef := formatShellCollRef(coll)
+	collRef := formatShellCollRefWithDB(req.DB, coll)
 
 	if needsSetField {
 		// MongoDB 5.0+ $setField handles field names containing '.' or starting with '$'.
@@ -136,6 +137,7 @@ func GenerateSet(req GenerateSetRequest) (GenerateSetResult, error) {
 // GenerateMongoMutationRequest describes a document CRUD mutation in MongoDB Workbench v2.
 type GenerateMongoMutationRequest struct {
 	Op            string      `json:"op"` // "set" | "addField" | "unset" | "push" | "insertOne" | "replaceOne" | "deleteMany"
+	DB            string      `json:"db,omitempty"`
 	Collection    string      `json:"collection"`
 	DocIDEJSON    string      `json:"docIdEjson,omitempty"`
 	DocIDsEJSON   []string    `json:"docIdsEjson,omitempty"`
@@ -155,11 +157,12 @@ func GenerateMongoMutation(req GenerateMongoMutationRequest) (GenerateSetResult,
 	if coll == "" {
 		return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_coll"))
 	}
-	collRef := formatShellCollRef(coll)
+	collRef := formatShellCollRefWithDB(req.DB, coll)
 
 	switch strings.TrimSpace(req.Op) {
 	case "", "set":
 		return GenerateSet(GenerateSetRequest{
+			DB:            req.DB,
 			Collection:    coll,
 			DocIDEJSON:    req.DocIDEJSON,
 			Path:          req.Path,
@@ -173,6 +176,7 @@ func GenerateMongoMutation(req GenerateMongoMutationRequest) (GenerateSetResult,
 
 	case "addField":
 		return GenerateSet(GenerateSetRequest{
+			DB:            req.DB,
 			Collection:    coll,
 			DocIDEJSON:    req.DocIDEJSON,
 			Path:          req.Path,
@@ -227,7 +231,6 @@ func GenerateMongoMutation(req GenerateMongoMutationRequest) (GenerateSetResult,
 		if err != nil {
 			return GenerateSetResult{}, err
 		}
-		_ = segs
 		if strings.TrimSpace(req.DocIDEJSON) == "" {
 			return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_id"))
 		}
@@ -238,6 +241,22 @@ func GenerateMongoMutation(req GenerateMongoMutationRequest) (GenerateSetResult,
 		newLit, _, err := driver.EJSONValueToShellLiteral([]byte(req.NewValueEJSON))
 		if err != nil {
 			return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_new_ejson"), err)
+		}
+		needsSetField := false
+		for _, s := range segs {
+			if strings.Contains(s, ".") || strings.HasPrefix(s, "$") {
+				needsSetField = true
+				break
+			}
+		}
+		if needsSetField {
+			expr := buildNestedPushFieldExpr(segs, newLit)
+			stmt := fmt.Sprintf("%s.updateOne(\n  { _id: %s },\n  [{ $replaceWith: %s }]\n)", collRef, idLit, expr)
+			return GenerateSetResult{
+				Statement:    stmt,
+				UsedSetField: true,
+				Notes:        i18n.TLocale(req.Locale, "mongoql.setgen_setfield_note"),
+			}, nil
 		}
 		stmt := fmt.Sprintf("%s.updateOne(\n  { _id: %s },\n  { $push: { %q: %s } }\n)", collRef, idLit, dotPath, newLit)
 		return GenerateSetResult{Statement: stmt}, nil
@@ -251,12 +270,27 @@ func GenerateMongoMutation(req GenerateMongoMutationRequest) (GenerateSetResult,
 		return GenerateSetResult{Statement: stmt}, nil
 
 	case "replaceOne":
-		if strings.TrimSpace(req.DocIDEJSON) == "" {
-			return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_id"))
-		}
-		idLit, _, err := driver.EJSONValueToShellLiteral([]byte(req.DocIDEJSON))
-		if err != nil {
-			return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_id_ejson"), err)
+		var idLit string
+		if strings.TrimSpace(req.DocIDEJSON) != "" {
+			var ierr error
+			idLit, _, ierr = driver.EJSONValueToShellLiteral([]byte(req.DocIDEJSON))
+			if ierr != nil {
+				return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_id_ejson"), ierr)
+			}
+		} else {
+			rv, rerr := driver.EJSONValueToRawValue([]byte(strings.TrimSpace(req.DocumentEJSON)))
+			if rerr != nil || rv.Type != bson.TypeEmbeddedDocument {
+				return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_bad_doc_ejson"))
+			}
+			idRV, lerr := rv.Document().LookupErr("_id")
+			if lerr != nil || idRV.Type == 0 || idRV.Type == bson.TypeUndefined {
+				return GenerateSetResult{}, fmt.Errorf("%s", i18n.TLocale(req.Locale, "mongoql.setgen_missing_id"))
+			}
+			var lerr2 error
+			idLit, _, lerr2 = driver.BSONRawValueToShellLiteral(idRV)
+			if lerr2 != nil {
+				return GenerateSetResult{}, fmt.Errorf("%s: %w", i18n.TLocale(req.Locale, "mongoql.setgen_bad_id_ejson"), lerr2)
+			}
 		}
 		docLit, err := formatDocumentEJSONToShell(req.DocumentEJSON, req.Locale)
 		if err != nil {
@@ -338,6 +372,22 @@ func buildNestedUnsetFieldExpr(segs []string) string {
 	return build(0, `"$$ROOT"`)
 }
 
+func formatShellCollRefWithDB(dbName, coll string) string {
+	trimmedDB := strings.TrimSpace(dbName)
+	if trimmedDB == "" {
+		return formatShellCollRef(coll)
+	}
+	dbPrefix := fmt.Sprintf("db.getSiblingDB(%q)", trimmedDB)
+	for i, r := range coll {
+		isAlpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_'
+		isDigit := r >= '0' && r <= '9'
+		if !(isAlpha || (i > 0 && isDigit)) {
+			return fmt.Sprintf("%s.getCollection(%q)", dbPrefix, coll)
+		}
+	}
+	return dbPrefix + "." + coll
+}
+
 func formatShellCollRef(coll string) string {
 	for i, r := range coll {
 		isAlpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_'
@@ -347,6 +397,22 @@ func formatShellCollRef(coll string) string {
 		}
 	}
 	return "db." + coll
+}
+
+func buildNestedPushFieldExpr(segs []string, newLit string) string {
+	var build func(idx int, inputExpr string) string
+	build = func(idx int, inputExpr string) string {
+		fieldLit := fmt.Sprintf("{ $literal: %q }", segs[idx])
+		if idx == len(segs)-1 {
+			curField := fmt.Sprintf("{ $getField: { field: %s, input: %s } }", fieldLit, inputExpr)
+			arrExpr := fmt.Sprintf("{ $concatArrays: [{ $cond: [{ $isArray: %s }, %s, []] }, [{ $literal: %s }]] }", curField, curField, newLit)
+			return fmt.Sprintf("{ $setField: { field: %s, input: %s, value: %s } }", fieldLit, inputExpr, arrExpr)
+		}
+		childInput := fmt.Sprintf("{ $ifNull: [{ $getField: { field: %s, input: %s } }, {}] }", fieldLit, inputExpr)
+		childVal := build(idx+1, childInput)
+		return fmt.Sprintf("{ $setField: { field: %s, input: %s, value: %s } }", fieldLit, inputExpr, childVal)
+	}
+	return build(0, `"$$ROOT"`)
 }
 
 func buildNestedGetFieldExpr(segs []string) string {
