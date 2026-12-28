@@ -3,6 +3,7 @@ import type { common as enCommon } from '../en/common.ts';
 export const common = {
   langEnglish: 'English',
   langZhCN: '简体中文',
+  close: '关闭',
   followSystem: '跟随系统（{lang}）',
   authTokenPrompt: 'TableFold 服务端需要访问令牌 (TABLEFOLD_AUTH_TOKEN / 启动日志令牌)：',
   exportFailedHttp: '导出失败 (HTTP {status})',

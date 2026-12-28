@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { getT, useI18n } from '../i18n';
 import { Icon } from './Icon';
+import { LockTopologyGraph } from './LockTopologyGraph';
 import { isMySQLFamily } from '../lib/cell';
 import {
   type DeadlockReport,
@@ -58,6 +59,15 @@ function getDemoMonitorSql(): MonitorSnapshot {
 }
 
 function buildDemoLockGraph(conn: ConnectionInfo): LockGraph {
+  if (conn.dialect === 'redis' || conn.dialect === 'sqlite' || conn.dialect === 'mongodb') {
+    return {
+      connId: conn.id,
+      engine: conn.dialect,
+      totalRoots: 0,
+      totalWaiters: 0,
+      roots: [],
+    };
+  }
   const isPG = conn.dialect === 'postgres';
   return {
     connId: conn.id,
@@ -462,26 +472,37 @@ const DEMO_DEADLOCK: DeadlockReport = {
 
 function LockTreeBranch({
   node,
+  selectedPid,
   expandedFolded,
   onToggleFold,
   onKill,
   onOpenSql,
 }: {
   node: LockTreeNode;
+  selectedPid: number | null;
   expandedFolded: Record<number, boolean>;
   onToggleFold: (pid: number) => void;
   onKill: (pid: number) => void;
   onOpenSql?: (sql: string, title: string, run?: boolean) => void;
 }) {
   const { t } = useI18n();
-  const showAll = Boolean(expandedFolded[node.session.id]);
+  const isHighlighted = selectedPid === node.session.id;
+  const hasSelectedDescendant = (n: LockTreeNode): boolean =>
+    n.session.id === selectedPid || (n.children ?? []).some(hasSelectedDescendant);
+  const showAll = Boolean(expandedFolded[node.session.id]) || (selectedPid !== null && hasSelectedDescendant(node));
   const children = node.children ?? [];
   const visibleChildren = showAll ? children : children.slice(0, 5);
   const hiddenCount = Math.max(0, children.length - visibleChildren.length);
 
   return (
     <div style={{ marginLeft: node.depth > 0 ? 22 : 0, borderLeft: node.depth > 0 ? '2px solid var(--border-2)' : undefined, paddingLeft: node.depth > 0 ? 12 : 0, marginTop: 8 }}>
-      <div className="panel-soft" style={{ padding: '8px 12px', borderLeft: node.isRoot ? '3px solid var(--danger)' : node.lockKind === 'MDL' ? '3px solid var(--warn-solid)' : undefined }}>
+      <div
+        className={`panel-soft${isHighlighted ? ' lock-branch-selected' : ''}`}
+        style={{
+          padding: '8px 12px',
+          borderLeft: node.isRoot ? '3px solid var(--danger)' : node.lockKind === 'MDL' ? '3px solid var(--warn-solid)' : undefined,
+        }}
+      >
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {node.isRoot ? (
             <span className="tag" style={{ background: 'var(--danger)', color: '#fff' }}>{t('monitor.rootBlockerBadge')}</span>
@@ -517,6 +538,7 @@ function LockTreeBranch({
         <LockTreeBranch
           key={ch.session.id}
           node={ch}
+          selectedPid={selectedPid}
           expandedFolded={expandedFolded}
           onToggleFold={onToggleFold}
           onKill={onKill}
@@ -581,6 +603,7 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
     return [];
   });
   const [killTarget, setKillTarget] = useState<{ pid: number; opId?: string; terminate: boolean } | null>(null);
+  const [selectedLockPid, setSelectedLockPid] = useState<number | null>(null);
   const [expandedFolded, setExpandedFolded] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
@@ -697,6 +720,16 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
   }, [subTab, loadSessions, loadLockGraph, loadTopSQL, loadDeadlock]);
 
   useEffect(() => {
+    setSelectedLockPid(null);
+    setLockGraph(demoMode ? buildDemoLockGraph(conn) : null);
+    if (conn.dialect === 'redis' && (subTab === 'locks' || subTab === 'deadlock')) {
+      setSubTab('sessions');
+    } else if (conn.dialect === 'sqlite' && (subTab === 'locks' || subTab === 'topsql' || subTab === 'deadlock')) {
+      setSubTab('sessions');
+    }
+  }, [conn, demoMode]);
+
+  useEffect(() => {
     if (subTab === 'deadlock' && !isMySQL) {
       setSubTab('sessions');
       return;
@@ -756,6 +789,14 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
   });
 
   const longTx = (snap?.sessions ?? []).filter((s) => (s.txAgeSec ?? 0) >= 30).length;
+  const lockWaitCount =
+    isRedis || conn.dialect === 'sqlite'
+      ? 0
+      : isMongo
+        ? (snap?.sessions ?? []).filter((s) => s.waitingForLock).length
+        : lockGraph && lockGraph.connId === conn.id
+          ? lockGraph.totalWaiters
+          : snap?.locks?.length ?? 0;
 
   return (
     <div className={embeddedMode === 'sessions' ? '' : 'doc-page'} style={embeddedMode === 'sessions' ? { display: 'flex', flexDirection: 'column', gap: 12 } : undefined}>
@@ -796,7 +837,7 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
                 onClick={() => setSubTab('locks')}
                 title={lockCap?.reason || ''}
               >
-                {t('monitor.tabLocks')} {(lockGraph?.totalWaiters ?? snap?.locks?.length ?? 0) > 0 ? `(${lockGraph?.totalWaiters ?? snap?.locks?.length ?? 0})` : ''}
+                {t('monitor.tabLocks')} {lockWaitCount > 0 ? `(${lockWaitCount})` : ''}
               </button>
             )}
             <button
@@ -961,10 +1002,21 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
                 <div className="kpi-label">{t('monitor.kpiLongTx')}</div>
                 <div className="kpi-value" style={{ color: longTx > 0 ? 'var(--warn)' : undefined }}>{longTx}</div>
               </div>
-              <div className="kpi">
+              <button
+                type="button"
+                className="kpi kpi-clickable"
+                disabled={isRedis || conn.dialect === 'sqlite'}
+                onClick={() => !isRedis && conn.dialect !== 'sqlite' && setSubTab('locks')}
+                title={!isRedis && conn.dialect !== 'sqlite' ? t('monitor.kpiLockWaitsClickTip') : undefined}
+              >
                 <div className="kpi-label">{t('monitor.kpiLockWaits')}</div>
-                <div className="kpi-value" style={{ color: (snap?.locks?.length ?? 0) > 0 ? 'var(--danger)' : undefined }}>{snap?.locks?.length ?? 0}</div>
-              </div>
+                <div
+                  className="kpi-value"
+                  style={{ color: lockWaitCount > 0 ? 'var(--danger)' : undefined }}
+                >
+                  {lockWaitCount}
+                </div>
+              </button>
             </div>
 
             {snap?.warnings?.map((w, i) => (
@@ -1092,16 +1144,31 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
               <div className="muted">{lockGraph?.warnings?.[0] || t('monitor.noLockQueueSub')}</div>
             </div>
           ) : (
-            lockGraph.roots.map((root) => (
-              <LockTreeBranch
-                key={root.session.id}
-                node={root}
-                expandedFolded={expandedFolded}
-                onToggleFold={(pid) => setExpandedFolded((prev) => ({ ...prev, [pid]: !prev[pid] }))}
-                onKill={(pid) => setKillTarget({ pid, terminate: true })}
-                onOpenSql={onOpenSql}
+            <>
+              <LockTopologyGraph
+                graph={lockGraph}
+                selectedPid={selectedLockPid}
+                onSelectPid={setSelectedLockPid}
+                onKillRoot={(pid) => setKillTarget({ pid, terminate: true })}
               />
-            ))
+              <div className="lock-tree-detail-head">
+                <span>{t('monitor.topoDetailHeading')}</span>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  {t('monitor.topoDetailHint')}
+                </span>
+              </div>
+              {lockGraph.roots.map((root) => (
+                <LockTreeBranch
+                  key={root.session.id}
+                  node={root}
+                  selectedPid={selectedLockPid}
+                  expandedFolded={expandedFolded}
+                  onToggleFold={(pid) => setExpandedFolded((prev) => ({ ...prev, [pid]: !prev[pid] }))}
+                  onKill={(pid) => setKillTarget({ pid, terminate: true })}
+                  onOpenSql={onOpenSql}
+                />
+              ))}
+            </>
           )}
         </section>
       )}
@@ -1111,7 +1178,17 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
         <section className="card">
           <div className="card-head">
             <div>
-              <h2 className="card-title">{t('monitor.topSqlTitle', { source: isMySQL ? 'performance_schema' : 'pg_stat_statements' })}</h2>
+              <h2 className="card-title">
+                {t('monitor.topSqlTitle', {
+                  source: isMySQL
+                    ? 'performance_schema'
+                    : isMongo
+                      ? '$queryStats / system.profile'
+                      : isRedis
+                        ? 'SLOWLOG / commandstats'
+                        : 'pg_stat_statements',
+                })}
+              </h2>
               <div className="card-sub">
                 {topSQL?.isDelta
                   ? `${t('monitor.topSqlDeltaSubPrefix')}${topSQL.windowSec ? t('monitor.topSqlDeltaWindowSuffix', { sec: topSQL.windowSec }) : t('monitor.topSqlDeltaBaseSuffix')}`
@@ -1371,10 +1448,11 @@ export function MonitorView({ conn, db, demoMode, capabilities, embeddedMode, in
 
       {killTarget && (
         <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && setKillTarget(null)}>
-          <div className="dialog confirm" role="alertdialog">
+          <div className={`dialog confirm env-${conn.env}`} role="alertdialog" aria-modal="true">
             <div className="confirm-head">
-              <Icon name="warning" size={16} />
+              <Icon name="shield" size={16} />
               <h2>{isMongo ? t('monitor.confirmKillTitleMongo', { id: killTarget.opId || killTarget.pid }) : t('monitor.confirmKillTitleSql', { id: killTarget.opId || killTarget.pid })}</h2>
+              <span className="env-tag" style={{ marginLeft: 'auto' }}>{conn.env}</span>
             </div>
             <div className="confirm-body">
               <p style={{ margin: 0 }}>

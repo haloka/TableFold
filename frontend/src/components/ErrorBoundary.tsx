@@ -49,7 +49,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
           background: 'var(--bg, #0e1116)',
           color: 'var(--text, #e6edf3)',
           padding: 24,
-          fontFamily: 'system-ui, -apple-system, Segoe UI, sans-serif',
+          fontFamily: "var(--sans, Inter, 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif)",
         }}
       >
         <div
@@ -80,7 +80,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
               overflow: 'auto',
               whiteSpace: 'pre-wrap',
               wordBreak: 'break-word',
-              fontFamily: 'ui-monospace, Consolas, monospace',
+              fontFamily: "var(--mono, 'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', ui-monospace, monospace)",
               color: 'var(--danger, #ffa198)',
             }}
           >

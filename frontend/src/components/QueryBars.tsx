@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
-import { ContextMenu } from './ContextMenu';
+import { ContextMenu, type MenuItem } from './ContextMenu';
 import { type GroupInfo, routeTargets } from '../demo/catalog';
 import { type Statement, type TextChange, computeRoutingChanges, crc16Slot, extractHashTag, extractWhereParams, logicalTableIn, parseShardHint } from '../lib/sql';
 import { type RoutePreviewResult, previewRouteBackend } from '../api/client';
@@ -8,6 +8,16 @@ import { useI18n } from '../i18n';
 import type { TxStatus } from '../types';
 
 // ---------- toolbar ----------
+
+export interface RoutePillInfo {
+  logical: string;
+  hits: number;
+  total: number;
+  complete: boolean;
+  hasConflict: boolean;
+  drawerOpen: boolean;
+  onOpenDrawer: () => void;
+}
 
 interface QueryToolbarProps {
   running: boolean;
@@ -20,6 +30,7 @@ interface QueryToolbarProps {
   isMongo?: boolean;
   isRedis?: boolean;
   redisKey?: string;
+  routePill?: RoutePillInfo;
   canCollapseEditor?: boolean;
   onCollapseEditor?: () => void;
   onLimit: (n: number) => void;
@@ -236,6 +247,239 @@ export function QueryToolbar(p: QueryToolbarProps) {
       >
         <Icon name="columns" size={15} style={{ transform: 'rotate(90deg)' }} />
       </button>
+    </div>
+  );
+}
+
+/**
+ * Compact single-row query action cluster rendered inline on the right side of the
+ * merged SQL tab strip (v3 Phase 1), reclaiming a full 40px vertical toolbar row.
+ */
+export function QueryStripActions(p: QueryToolbarProps) {
+  const { t } = useI18n();
+  const [txSecs, setTxSecs] = useState(0);
+  const [menu, setMenu] = useState<{ which: 'run' | 'opts'; anchor: HTMLElement; x: number; y: number } | null>(null);
+  const runMenuRef = useRef<HTMLButtonElement | null>(null);
+  const optsBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!p.txStatus?.active || !p.txStatus.startedAt) {
+      setTxSecs(0);
+      return;
+    }
+    const tick = () => setTxSecs(Math.max(0, Math.floor((Date.now() - p.txStatus!.startedAt!) / 1000)));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [p.txStatus?.active, p.txStatus?.startedAt]);
+
+  const toggleMenu = (which: 'run' | 'opts', anchor: HTMLElement | null) => {
+    if (menu?.which === which) {
+      setMenu(null);
+      return;
+    }
+    if (!anchor) return;
+    const r = anchor.getBoundingClientRect();
+    setMenu({ which, anchor, x: r.left, y: r.bottom + 4 });
+  };
+
+  const limitShort = p.limit === 0 ? t('query.limitUnlimited') : p.limit.toLocaleString();
+  const txShort = p.txMode === 'auto' ? t('query.txAuto') : t('query.txManual');
+  const optsSummary = p.isMongo || p.isRedis ? `${p.isRedis ? 'COUNT' : 'LIMIT'} ${limitShort}` : `${limitShort} · ${txShort}`;
+
+  const runMenuItems: MenuItem[] = [
+    {
+      label: p.hasSelection ? t('query.runSelection') : t('query.runCurrent'),
+      kbd: 'Ctrl+Enter',
+      disabled: p.running,
+      onSelect: p.onRunCurrent,
+    },
+    {
+      label: t('shell.execOptsRunAllItem'),
+      kbd: 'F5',
+      disabled: p.running,
+      onSelect: p.onRunAll,
+    },
+  ];
+
+  const optsMenuItems: MenuItem[] = [
+    { heading: p.isRedis ? t('query.redisCountLabel') : t('shell.execOptsLimitHeading') },
+    ...[200, 1000, 5000, 0].map((v) => ({
+      label: `${p.limit === v ? '● ' : ''}${v === 0 ? t('query.limitUnlimited') : v.toLocaleString()}`,
+      onSelect: () => p.onLimit(v),
+    })),
+    ...(!p.isMongo && !p.isRedis
+      ? [
+          { separator: true } satisfies MenuItem,
+          { heading: t('shell.execOptsTxHeading') } satisfies MenuItem,
+          {
+            label: `${p.txMode === 'auto' ? '● ' : ''}${t('query.txAuto')}`,
+            disabled: Boolean(p.txStatus?.active),
+            onSelect: () => p.onTxMode('auto'),
+          },
+          {
+            label: `${p.txMode === 'manual' ? '● ' : ''}${t('query.txManual')}`,
+            disabled: Boolean(p.txStatus?.active),
+            onSelect: () => p.onTxMode('manual'),
+          },
+        ]
+      : []),
+  ];
+
+  const formatCompactTotal = (n: number) => (n >= 10_000 ? `${(n / 1000).toFixed(1)}k` : n.toLocaleString());
+
+  return (
+    <div className="query-strip-actions" role="toolbar" aria-label={t('query.toolbarAria')}>
+      {p.routePill && (
+        <button
+          type="button"
+          className={`btn sm route-pill${p.routePill.hasConflict || !p.routePill.complete ? ' warn' : ' ok'}${p.routePill.drawerOpen ? ' active' : ''}`}
+          aria-expanded={p.routePill.drawerOpen}
+          title={t('query.routePillTitle', { logical: p.routePill.logical })}
+          onClick={p.routePill.onOpenDrawer}
+        >
+          <Icon name={p.routePill.hasConflict || !p.routePill.complete ? 'warning' : 'route'} size={12} />
+          <span className="mono">
+            {p.routePill.hasConflict
+              ? t('query.routePillConflict')
+              : p.routePill.complete
+                ? t('query.routePillLabel', {
+                    hits: p.routePill.hits.toLocaleString(),
+                    total: formatCompactTotal(p.routePill.total),
+                  })
+                : t('query.routePillIncomplete')}
+          </span>
+        </button>
+      )}
+      {p.isRedis && p.redisKey && (
+        <span
+          className="hits strip-slot-badge"
+          title={`${p.redisKey} -> ${t('query.redisHashTagLabel', { tag: extractHashTag(p.redisKey) })}`}
+        >
+          <b>{t('query.redisSlotBadge', { slot: crc16Slot(p.redisKey) })}</b>
+        </span>
+      )}
+      {!p.isMongo && !p.isRedis && p.txStatus?.active && (
+        <span className={`tx-pill ${txSecs >= 60 ? 'warn' : ''}`} title={t('query.txPillTitle')}>
+          <Icon name="clock" size={12} />
+          {t('query.txElapsed', { secs: txSecs })}
+          <button type="button" className="btn sm primary" onClick={p.onCommitTx}>
+            COMMIT
+          </button>
+          <button type="button" className="btn sm danger" onClick={p.onRollbackTx}>
+            ROLLBACK
+          </button>
+        </span>
+      )}
+      <button
+        ref={optsBtnRef}
+        type="button"
+        className="btn sm ghost exec-opts-btn"
+        aria-label={t('shell.execOptsAria')}
+        aria-expanded={menu?.which === 'opts'}
+        title={t('shell.execOptsAria')}
+        onClick={() => toggleMenu('opts', optsBtnRef.current)}
+      >
+        <span className="mono">{optsSummary}</span>
+        <Icon name="chevronDown" size={11} />
+      </button>
+      <button
+        type="button"
+        className="btn sm ghost"
+        onClick={p.onExplain}
+        disabled={p.running}
+        title={`${p.isRedis ? t('query.redisPlanBtn') : t('query.explain')} (Ctrl+L)`}
+      >
+        <Icon name="plan" size={13} />
+        <span className="strip-label">{p.isRedis ? t('query.redisPlanBtn') : t('query.explain')}</span>
+      </button>
+      <button
+        type="button"
+        className="icon-btn sm"
+        onClick={p.onFormat}
+        aria-label={t('query.format')}
+        title={p.isRedis ? t('query.formatTitleRedis') : t('query.formatTitle')}
+      >
+        <Icon name="format" size={14} />
+      </button>
+      {p.onSave && (
+        <SaveButtonGroup
+          compact
+          isDirty={p.isDirty}
+          onSave={p.onSave}
+          onSaveAs={p.onSaveAs}
+          onSaveAsSnippet={p.onSaveAsSnippet}
+          onOpenFile={p.onOpenFile}
+          onSaveLocalFile={p.onSaveLocalFile}
+        />
+      )}
+      {p.isRedis && p.onCollapseEditor && !p.resultsHidden && (
+        <button
+          type="button"
+          className="icon-btn sm"
+          disabled={!p.canCollapseEditor}
+          aria-label={t('query.redisCollapseConsoleBtn')}
+          title={t('query.redisCollapseConsoleTitle')}
+          onClick={p.onCollapseEditor}
+        >
+          <Icon name="chevronDown" size={13} style={{ transform: 'rotate(180deg)' }} />
+        </button>
+      )}
+      <span className="sep" />
+      {p.running ? (
+        <button
+          type="button"
+          className="btn sm danger"
+          onClick={p.onStop}
+          title={p.isRedis ? t('query.stopTitleRedis') : p.isMongo ? t('query.stopTitleMongo') : t('query.stopTitleSql')}
+        >
+          <Icon name="stop" size={11} />
+          {t('query.stop')}
+        </button>
+      ) : (
+        <div className="run-split">
+          <button
+            type="button"
+            className="btn sm primary"
+            onClick={p.onRunCurrent}
+            title={t('query.runCurrentTitle')}
+          >
+            <Icon name="play" size={11} />
+            <span>{p.hasSelection ? t('query.runSelection') : t('query.runCurrent')}</span>
+          </button>
+          <button
+            ref={runMenuRef}
+            type="button"
+            className="btn sm primary run-split-caret"
+            aria-label={t('shell.runMenuAria')}
+            aria-expanded={menu?.which === 'run'}
+            title={`${t('query.runAll')} (F5)`}
+            onClick={() => toggleMenu('run', runMenuRef.current)}
+          >
+            <Icon name="chevronDown" size={11} />
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className="icon-btn sm"
+        aria-label={p.resultsHidden ? t('query.showResultsTitle') : t('query.hideResultsTitle')}
+        title={p.resultsHidden ? t('query.showResultsTitle') : t('query.hideResultsTitle')}
+        aria-pressed={!p.resultsHidden}
+        onClick={p.onToggleResults}
+      >
+        <Icon name="columns" size={14} style={{ transform: 'rotate(90deg)' }} />
+      </button>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          anchor={menu.anchor}
+          label={menu.which === 'run' ? t('shell.runMenuAria') : t('shell.execOptsAria')}
+          items={menu.which === 'run' ? runMenuItems : optsMenuItems}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
   );
 }

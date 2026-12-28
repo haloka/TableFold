@@ -269,6 +269,21 @@ function matches(
   return { group, shards };
 }
 
+function formatShardDisplayLabel(physicalName: string, group: GroupInfo): string {
+  if (group.kind === 'single') return physicalName;
+  const baseKey = group.key.replace(/^@/, '').replace(/\*+$/, '').replace(/_+$/, '');
+  if (baseKey.length >= 6 && physicalName.length > baseKey.length + 1 && physicalName.startsWith(baseKey)) {
+    const tail = physicalName.slice(baseKey.length);
+    return tail.startsWith('_') || tail.startsWith('-') || tail.startsWith('.') ? `…${tail}` : `…_${tail}`;
+  }
+  const patPrefix = (group.namePattern || '').split('*')[0]?.replace(/_+$/, '') ?? '';
+  if (patPrefix.length >= 6 && physicalName.length > patPrefix.length + 1 && physicalName.startsWith(patPrefix)) {
+    const tail = physicalName.slice(patPrefix.length);
+    return tail.startsWith('_') || tail.startsWith('-') || tail.startsWith('.') ? `…${tail}` : `…_${tail}`;
+  }
+  return physicalName;
+}
+
 export function ObjectExplorer(props: ObjectExplorerProps) {
   const { locale, t } = useI18n();
   const {
@@ -328,6 +343,13 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       return localStorage.getItem('tf.explorerGroupByEnv') === '1';
     } catch {
       return false;
+    }
+  });
+  const [focusActiveConn, setFocusActiveConn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('tf.explorerFocusActive') !== '0';
+    } catch {
+      return true;
     }
   });
   const [collapsedEnvs, setCollapsedEnvs] = useState<Set<string>>(() => new Set());
@@ -401,6 +423,29 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       return next;
     });
   };
+
+  const toggleFocusActiveConn = () => {
+    setFocusActiveConn((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem('tf.explorerFocusActive', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!focusActiveConn || !activeConnId) return;
+    setExpanded((prev) => {
+      const ck = `c:${activeConnId}`;
+      if (prev.has(ck)) return prev;
+      const next = new Set(prev);
+      next.add(ck);
+      return next;
+    });
+  }, [focusActiveConn, activeConnId]);
 
   const changeRedisViewMode = (mode: 'tree' | 'patterns') => {
     setRedisViewMode(mode);
@@ -979,7 +1024,18 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
             const names = demoMode ? (q ? m.shards : physicalNames(g)) : shardCache?.shards ?? [g.templateName];
             const totalInGroup = demoMode ? (q ? names.length : g.count) : shardCache?.total ?? g.count;
             for (const name of names.slice(0, SHARD_PREVIEW)) {
-              out.push({ id: `${sid}:${name}`, kind: 'shard', depth: parentDepth + 2, label: name, expandable: false, expanded: false, conn, db: dbScope, group: g, physical: name });
+              out.push({
+                id: `${sid}:${name}`,
+                kind: 'shard',
+                depth: parentDepth + 2,
+                label: formatShardDisplayLabel(name, g),
+                expandable: false,
+                expanded: false,
+                conn,
+                db: dbScope,
+                group: g,
+                physical: name,
+              });
             }
             const rest = totalInGroup - Math.min(names.length, SHARD_PREVIEW);
             if (rest > 0) {
@@ -1123,7 +1179,18 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
               const names = demoMode ? (q ? m.shards : physicalNames(g)) : shardCache?.shards ?? [g.templateName];
               const totalInGroup = demoMode ? (q ? names.length : g.count) : shardCache?.total ?? g.count;
               for (const name of names.slice(0, SHARD_PREVIEW)) {
-                out.push({ id: `${sid}:${name}`, kind: 'shard', depth: baseDepth + 4, label: name, expandable: false, expanded: false, conn, db: dbScope, group: g, physical: name });
+                out.push({
+                  id: `${sid}:${name}`,
+                  kind: 'shard',
+                  depth: baseDepth + 4,
+                  label: formatShardDisplayLabel(name, g),
+                  expandable: false,
+                  expanded: false,
+                  conn,
+                  db: dbScope,
+                  group: g,
+                  physical: name,
+                });
               }
               const rest = totalInGroup - Math.min(names.length, SHARD_PREVIEW);
               if (rest > 0) {
@@ -1244,13 +1311,21 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       }
     };
 
-    if (!groupByEnv) {
-      for (const conn of connections) {
+    const scopedConnections =
+      focusActiveConn && connections.length > 1
+        ? (() => {
+            const matched = connections.filter((c) => c.id === activeConnId);
+            return matched.length > 0 ? matched : connections;
+          })()
+        : connections;
+
+    if (!groupByEnv || (focusActiveConn && scopedConnections.length <= 1)) {
+      for (const conn of scopedConnections) {
         pushConnBranch(conn, 0, false);
       }
     } else {
       const buckets = new Map<ConnectionInfo['env'], ConnectionInfo[]>();
-      for (const conn of connections) {
+      for (const conn of scopedConnections) {
         const list = buckets.get(conn.env) ?? [];
         list.push(conn);
         buckets.set(conn.env, list);
@@ -1281,7 +1356,7 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
       }
     }
     return out;
-  }, [connections, expanded, groupByEnv, collapsedEnvs, pinnedByDb, q, rawFilter, activeConnId, activeConn, activeDb, activeLiveSearch, searchCollapsed, groupsForDb, loadedDbs, syncingDbs, refreshingConns, pgSchemasByDb, loadingPgDbs, driftByDb, demoMode, remoteShards, redisKeyspace, dbSizesByConn, redisViewMode, redisNonEmptyOnly, redisCaseInsensitive, locale, t]);
+  }, [connections, expanded, focusActiveConn, groupByEnv, collapsedEnvs, pinnedByDb, q, rawFilter, activeConnId, activeConn, activeDb, activeLiveSearch, searchCollapsed, groupsForDb, loadedDbs, syncingDbs, refreshingConns, pgSchemasByDb, loadingPgDbs, driftByDb, demoMode, remoteShards, redisKeyspace, dbSizesByConn, redisViewMode, redisNonEmptyOnly, redisCaseInsensitive, locale, t]);
 
   const virt = useVirtualizer({
     count: nodes.length,
@@ -2035,22 +2110,37 @@ export function ObjectExplorer(props: ObjectExplorerProps) {
     <>
       <div className="side-head">
         <span className="side-title">{t('explorer.title')}</span>
-        <span style={{ display: 'flex', gap: 2 }}>
-          <button
-            type="button"
-            className={`icon-btn sm ${groupByEnv ? 'active' : ''}`}
-            aria-label={t('explorer.groupByEnvTitle')}
-            aria-pressed={groupByEnv}
-            title={t('explorer.groupByEnvTitle')}
-            onClick={toggleGroupByEnv}
-          >
-            <Icon name="groupEnv" size={15} />
-          </button>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+          {connections.length > 1 && (
+            <button
+              type="button"
+              className={`explorer-scope-pill${focusActiveConn ? ' active' : ''}`}
+              aria-pressed={focusActiveConn}
+              title={focusActiveConn ? t('explorer.focusActiveTitle') : t('explorer.focusAllTitle')}
+              onClick={toggleFocusActiveConn}
+            >
+              {focusActiveConn
+                ? t('explorer.focusActiveBtn')
+                : t('explorer.focusAllBtn', { count: connections.length })}
+            </button>
+          )}
+          {!focusActiveConn && (
+            <button
+              type="button"
+              className={`icon-btn sm ${groupByEnv ? 'active' : ''}`}
+              aria-label={t('explorer.groupByEnvTitle')}
+              aria-pressed={groupByEnv}
+              title={t('explorer.groupByEnvTitle')}
+              onClick={toggleGroupByEnv}
+            >
+              <Icon name="groupEnv" size={14} />
+            </button>
+          )}
           <button className="icon-btn sm" aria-label={t('explorer.manageConnTitle')} title={t('explorer.manageConnTitle')} onClick={props.onNewConnection}>
-            <Icon name="plus" size={15} />
+            <Icon name="plus" size={14} />
           </button>
           <button className="icon-btn sm" aria-label={t('explorer.refreshCatalogAria')} title={t('explorer.refreshCatalogTitle')} onClick={props.onRefresh}>
-            <Icon name="refresh" size={15} />
+            <Icon name="refresh" size={14} />
           </button>
         </span>
       </div>
@@ -2577,7 +2667,9 @@ function TreeRow({ node: n, top, height, active, locale, t, onClick, onDoubleCli
                 ? `${g.displayName} · ${t('explorer.mongoShiftSkipTip')}`
                 : g && n.kind === 'group'
                   ? t('explorer.groupTitleTip', { name: g.displayName })
-                  : undefined;
+                  : n.kind === 'shard' && n.physical
+                    ? `${n.physical} · ${t('explorer.shardTitleTip')}`
+                    : undefined;
 
   const isConnAlertEnv = n.kind === 'conn' && (n.conn.env === 'PROD' || n.conn.env === 'STAGING');
   const connPillLabel =

@@ -1,6 +1,7 @@
 export const common = {
   langEnglish: 'English',
   langZhCN: '简体中文',
+  close: 'Close',
   followSystem: 'Follow System ({lang})',
   authTokenPrompt: 'TableFold server requires an access token (TABLEFOLD_AUTH_TOKEN / startup log token):',
   exportFailedHttp: 'Export failed (HTTP {status})',

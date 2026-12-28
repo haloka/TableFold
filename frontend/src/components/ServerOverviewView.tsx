@@ -993,7 +993,7 @@ export function ServerOverviewView({
                     <span className="ov-kpi-label">{resolveKpiLabel(t, conn.dialect, k.key, k.label)}</span>
                     {k.badge && <span className={badgeClass(k.badgeTone)}>{k.badge}</span>}
                   </div>
-                  <div className="ov-kpi-value mono">{k.value}</div>
+                  <div className="ov-kpi-value mono" title={k.value}>{k.value}</div>
                   <div className="ov-track">
                     <div
                       className="ov-track-fill"

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Window as WailsWindow } from '@wailsio/runtime';
-import { TopBar, ActivityRail, DocTabs, StatusBar, type SidePanel } from './components/Shell';
+import { TopBar, DocTabs, ModeSubNav, SideSwitcher, StatusBar, workspaceModeOfDoc, type SidePanel, type WorkspaceMode } from './components/Shell';
 import { ObjectExplorer, type RevealRequest, type TableRef } from './components/ObjectExplorer';
 import { SqlEditor, type CursorInfo, type SqlEditorHandle } from './components/SqlEditor';
-import { QueryToolbar, RedisNativeCommandBar, RoutingBar } from './components/QueryBars';
+import { QueryStripActions, RedisNativeCommandBar } from './components/QueryBars';
+import { ShardRouteDrawer, useRoutingState } from './components/ShardRouteDrawer';
+import { PreferencesDrawer, type UiDensity } from './components/PreferencesDrawer';
 import { ResultsPanel } from './components/ResultsPanel';
 import { QuickOpen, type Command, type RecentTable, type TableAction } from './components/QuickOpen';
 import { ConfirmWrite, type WriteRequest } from './components/ConfirmWrite';
@@ -28,7 +30,8 @@ import { MongoFilterBar } from './components/MongoFilterBar';
 import { MongoCodeGenView } from './components/MongoCodeGenView';
 import { MongoWatchView } from './components/MongoWatchView';
 import { MongoCollectionActionModal, MongoCreateIndexModal, MongoDocModal } from './components/MongoModals';
-import { JobCenter } from './components/JobCenter';
+import { BottomDockBar, type BottomDockTab, type PendingResultSummary } from './components/BottomDockBar';
+import { ExplorerQuickDock } from './components/ExplorerQuickDock';
 import { CreateRedisKeyModal, type RedisMutationAction } from './components/RedisWorkbench';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CONNECTIONS as DEMO_CONNECTIONS, demoRedisKeyspace, groupsFor as demoGroupsFor, resolveTable, type ColumnInfo, type ConnectionInfo, type GroupInfo } from './demo/catalog';
@@ -345,6 +348,14 @@ export default function App() {
   const [recent, setRecent] = useState<RecentTable[]>(() => load('tf.recent', []));
   const layout0 = useMemo(() => load('tf.layout', { side: 'explorer' as SidePanel | null, sideWidth: 300, editorHeight: 280 }), []);
   const [side, setSide] = useState<SidePanel | null>(layout0.side);
+  const lastSideRef = useRef<SidePanel>(layout0.side ?? 'explorer');
+  if (side) lastSideRef.current = side;
+  const [uiDensity, setUiDensity] = useState<UiDensity>(() =>
+    load<string>('tf.uiDensity', 'compact') === 'comfortable' ? 'comfortable' : 'compact'
+  );
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [routeDrawerOpen, setRouteDrawerOpen] = useState(false);
+  const lastDocByModeRef = useRef<Partial<Record<WorkspaceMode, string>>>({});
   const [sideWidth, setSideWidth] = useState(layout0.sideWidth);
   const [editorHeight, setEditorHeight] = useState(layout0.editorHeight);
   const [uiZoom, setUiZoomState] = useState<number>(() => normalizeUiZoom(load('tf.uiZoom', 100)));
@@ -382,7 +393,7 @@ export default function App() {
   const [dragging, setDragging] = useState<'x' | 'y' | null>(null);
   const [capabilitiesByConn, setCapabilitiesByConn] = useState<Record<string, CapabilityManifest>>({});
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [jobsOpen, setJobsOpen] = useState(false);
+  const [bottomDockTab, setBottomDockTab] = useState<BottomDockTab>(null);
   const [savedRulePacks, setSavedRulePacks] = useState<SavedRulePackInfo[]>([]);
   const [mongoUiByDoc, setMongoUiByDoc] = useState<Record<string, { mode: 'mql' | 'pipeline' | 'code'; readPref: string; maxTimeMs: number; filterBarCollapsed?: boolean }>>({});
   const [mongoDocModal, setMongoDocModal] = useState<{
@@ -969,6 +980,11 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     save('tf.theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.density = uiDensity;
+    save('tf.uiDensity', uiDensity);
+  }, [uiDensity]);
 
   useEffect(() => {
     const t = setTimeout(() => save('tf.docs', docs), 300);
@@ -3367,6 +3383,7 @@ export default function App() {
       patchDoc(doc.id, (d) => ({ ...d, includePlan: next }));
       notify(next ? t('app.includePlanEnabled') : t('app.includePlanDisabled'));
     } else if (mod && k === 'n') newQuery();
+    else if (mod && !e.shiftKey && k === 'b') setSide((s) => (s ? null : lastSideRef.current));
     else if (mod && !e.shiftKey && k === 's') void saveDoc();
     else if (mod && e.shiftKey && k === 's') saveDocAs();
     else if (mod && !e.shiftKey && k === 'o') void openLocalSqlFile();
@@ -3441,13 +3458,12 @@ export default function App() {
 
   const maxSideWidth = Math.max(
     180,
-    Math.min(560, Math.floor((viewportWidth - 50) * 0.42), viewportWidth - 50 - 380)
+    Math.min(560, Math.floor(viewportWidth * 0.42), viewportWidth - 380)
   );
   const effectiveSideWidth = Math.max(180, Math.min(sideWidth, maxSideWidth));
 
   const hasMongoBar = conn.dialect === 'mongodb';
-  const hasRoutingBar = conn.dialect !== 'mongodb' && conn.dialect !== 'redis' && Boolean(routingStatement);
-  const workspaceChromeH = (hideTopRedisCommandBar ? 0 : 40) + (hasMongoBar ? 40 : 0) + (hasRoutingBar ? 36 : 0) + 6;
+  const workspaceChromeH = (isRedisCollapsed && !hideTopRedisCommandBar ? 40 : 0) + (hasMongoBar ? 40 : 0) + 6;
   const maxEditorHeight = Math.max(90, workspaceHeight - workspaceChromeH - 160);
   const effectiveEditorHeight = Math.max(90, Math.min(editorHeight, maxEditorHeight));
   const renderedEditorHeight =
@@ -3495,6 +3511,7 @@ export default function App() {
     { id: 'format', label: t('app.cmdFormatSql'), kbd: 'Shift+Alt+F', run: format },
     { id: 'results', label: t('app.cmdToggleResults'), kbd: 'Ctrl+R', run: () => patchDoc(doc.id, (d) => ({ ...d, resultsHidden: !docResultsHidden })) },
     { id: 'theme', label: theme === 'dark' ? t('app.cmdSwitchLight') : t('app.cmdSwitchDark'), run: () => setTheme((th) => (th === 'dark' ? 'light' : 'dark')) },
+    { id: 'prefs', label: t('shell.prefsBtn'), run: () => setPrefsOpen(true) },
     ...(desktopRuntime
       ? [
           { id: 'zoom-in', label: t('app.cmdZoomIn'), kbd: 'Ctrl+=', run: zoomIn },
@@ -3573,18 +3590,96 @@ export default function App() {
     [savedRulePacks, doc.connId]
   );
 
+  const pendingSummaries = useMemo<PendingResultSummary[]>(() => {
+    const out: PendingResultSummary[] = [];
+    const results = run.outcome?.resultSets ?? [];
+    results.forEach((rs, rsIndex) => {
+      const edits = run.pending[rs.id] ?? [];
+      const deletes = run.pendingDeletes?.[rs.id] ?? [];
+      if (edits.length > 0 || deletes.length > 0) {
+        out.push({
+          rsId: rs.id,
+          rsIndex,
+          title: rs.title,
+          sourceTable: rs.sourceTable,
+          edits,
+          deletes,
+        });
+      }
+    });
+    return out;
+  }, [run.outcome, run.pending, run.pendingDeletes]);
+
+  const activeRouting = useRoutingState({
+    enabled: isQuery && conn.dialect !== 'mongodb' && conn.dialect !== 'redis',
+    statement: routingStatement,
+    groups: editorGroups,
+    connId: editorDoc.connId,
+    db: editorDoc.db,
+    demoMode,
+    onApplyChanges: (changes) => editorRef.current?.applyChanges(changes),
+  });
+
+  useEffect(() => {
+    if (!activeRouting && routeDrawerOpen) setRouteDrawerOpen(false);
+  }, [activeRouting, routeDrawerOpen]);
+
+  const workspaceMode = workspaceModeOfDoc(doc.kind);
+  lastDocByModeRef.current[workspaceMode] = doc.id;
+  const queryDocs = useMemo(() => docs.filter((d) => d.kind === 'query'), [docs]);
+  const mongoWatchDoc = useMemo(() => docs.find((d) => d.kind === 'mongo-watch'), [docs]);
+
+  const handleSelectWorkspaceMode = (mode: WorkspaceMode) => {
+    if (mode === workspaceMode) return;
+    if (mode === 'query') {
+      const target =
+        docs.find((d) => d.id === lastQueryId.current && d.kind === 'query') ??
+        docs.find((d) => d.kind === 'query');
+      if (target) setActiveId(target.id);
+      else newQuery();
+      return;
+    }
+    const rememberedId = lastDocByModeRef.current[mode];
+    const remembered = rememberedId
+      ? docs.find((d) => d.id === rememberedId && workspaceModeOfDoc(d.kind) === mode)
+      : undefined;
+    if (remembered) {
+      setActiveId(remembered.id);
+      return;
+    }
+    const existing = docs.find((d) => workspaceModeOfDoc(d.kind) === mode);
+    if (existing) {
+      setActiveId(existing.id);
+      return;
+    }
+    if (mode === 'schema') {
+      openSingleton('rules');
+    } else if (mode === 'diagnostics') {
+      const monitorDisabled = Boolean(capabilitiesByConn[doc.connId]?.features['monitor.sessions']?.reason);
+      if (monitorDisabled) openOverview();
+      else openSingleton('monitor');
+    } else {
+      openAudit();
+    }
+  };
+
+  const toggleSidebar = () => setSide((s) => (s ? null : lastSideRef.current));
+
   return (
     <div className="app" style={dragging ? { cursor: dragging === 'x' ? 'col-resize' : 'row-resize', userSelect: 'none' } : undefined}>
       <TopBar
         conn={conn}
         db={doc.db}
         connections={connections}
-        theme={theme}
-        uiZoom={uiZoom}
         activeDocKind={doc.kind}
+        workspaceMode={workspaceMode}
+        sidebarOpen={Boolean(side)}
+        prefsOpen={prefsOpen}
         ruleConfiguredDbs={ruleConfiguredDbsForActiveConn}
         demoMode={demoMode}
         pgSchemasByDb={pgSchemasByDb}
+        onSelectWorkspaceMode={handleSelectWorkspaceMode}
+        onToggleSidebar={toggleSidebar}
         onPickConnection={(connId, db) => switchDocContext(doc.id, connId, db)}
         onPickDb={(db) => switchDocContext(doc.id, doc.connId, db)}
         onRefreshDbs={(cid) => void handleRefreshDatabases(cid)}
@@ -3593,38 +3688,18 @@ export default function App() {
           setConnModalOpen(true);
         }}
         onQuickOpen={() => setQuick('')}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        onSetZoom={desktopRuntime ? (pct) => setUiZoom(pct, false) : undefined}
-        onHistory={() => setSide((s) => (s === 'history' ? null : 'history'))}
-        onInternals={() => openSingleton('internals')}
+        onOpenPreferences={() => setPrefsOpen((o) => !o)}
         onOpenOverview={() => openOverview()}
       />
       <div className="body">
-        <ActivityRail
-          side={side}
-          activeDocKind={doc.kind}
-          dialect={conn.dialect}
-          onSide={(p) => setSide((s) => (s === p ? null : p))}
-          onQuickOpen={() => setQuick('')}
-          onInspector={() => openInspector()}
-          onDesigner={() =>
-            conn.dialect === 'redis'
-              ? setCreateRedisKeyTarget({ connId: doc.connId, db: doc.db || 'db0' })
-              : openDesigner()
-          }
-          onTransfer={() => openTransfer()}
-          onRules={() => openSingleton('rules')}
-          onCapacity={() => openSingleton('capacity')}
-          onMonitor={() => openSingleton('monitor')}
-          onInternals={() => openSingleton('internals')}
-          onAudit={() => openAudit()}
-          monitorDisabledReason={capabilitiesByConn[doc.connId]?.features['monitor.sessions']?.reason}
-        />
         {side && (
           <>
             <aside className="side" style={{ width: effectiveSideWidth }} aria-label={t('app.sidebarAria')}>
+              <SideSwitcher side={side} onSelect={setSide} onCollapse={() => setSide(null)} />
               {side === 'explorer' && (
-                <ObjectExplorer
+                <>
+                  <div className="side-explorer-main">
+                    <ObjectExplorer
                   connections={connections}
                   activeConnId={doc.connId}
                   activeDb={doc.db}
@@ -3705,9 +3780,31 @@ export default function App() {
                   onCopy={(txt) => copyText(txt).then(() => notify(t('app.copiedToast', { what: txt })))}
                   onCapacity={(cid, targetDb) => openSingleton('capacity', cid, targetDb)}
                   onOverview={(cid, subTab) => openOverview(cid, subTab)}
-                  onRules={(cid, targetDb) => openSingleton('rules', cid, targetDb)}
-                  onRefresh={() => void handleSyncCatalog()}
-                />
+                      onRules={(cid, targetDb) => openSingleton('rules', cid, targetDb)}
+                      onRefresh={() => void handleSyncCatalog()}
+                    />
+                  </div>
+                  <ExplorerQuickDock
+                    activeConnId={doc.connId}
+                    activeDb={doc.db}
+                    dialect={conn.dialect}
+                    savedQueries={savedQueries}
+                    customSnippets={customSnippets}
+                    recentTables={recent}
+                    onOpenSavedQuery={openSavedQueryInTab}
+                    onSelectRecentTable={(cid, targetDb, groupKey) => {
+                      const list = groupsForDb(cid, targetDb);
+                      const grp = list.find((g) => g.key === groupKey || g.templateName === groupKey);
+                      if (grp) {
+                        openSelect({ connId: cid, db: targetDb, group: grp, physical: null });
+                      } else {
+                        setReveal({ connId: cid, db: targetDb, groupKey, physical: null, nonce: Date.now() });
+                      }
+                    }}
+                    onInsertSnippet={insertText}
+                    onOpenFullLibrary={() => setSide('snippets')}
+                  />
+                </>
               )}
               {side === 'history' && (
                 <HistoryPanel
@@ -3840,22 +3937,98 @@ export default function App() {
         )}
 
         <main className={`main env-${conn.env}`}>
-          <DocTabs
-            docs={docs}
-            activeId={doc.id}
-            connections={connections}
-            dirtyDocIds={dirtyRuleDocs}
-            onSelect={setActiveId}
-            onClose={closeDoc}
-            onNew={newQuery}
-            onRename={renameQueryTab}
-            onSaveTab={(id) => void saveDoc(id)}
-            onSaveTabAs={(id) => saveDocAs(id)}
-            onSaveTabAsSnippet={(id) => openSaveAsSnippet(id)}
-            onSaveTabLocalFile={(id) => void saveLocalSqlFile(id, true)}
-            onCloseOthers={closeOtherDocs}
-            onCloseClean={closeCleanDocs}
-          />
+          {workspaceMode === 'query' ? (
+            <DocTabs
+              docs={queryDocs}
+              activeId={doc.id}
+              connections={connections}
+              dirtyDocIds={dirtyRuleDocs}
+              actions={
+                !isRedisCollapsed ? (
+                  <QueryStripActions
+                    running={run.running}
+                    hasSelection={cursor.selectedChars > 0}
+                    isDirty={isQuery && doc.sql !== doc.savedSql}
+                    limit={docLimit}
+                    txMode={docTxMode}
+                    txStatus={run.txStatus}
+                    resultsHidden={docResultsHidden}
+                    isMongo={conn.dialect === 'mongodb'}
+                    isRedis={conn.dialect === 'redis'}
+                    routePill={
+                      activeRouting
+                        ? {
+                            logical: activeRouting.logical,
+                            hits: activeRouting.routeHits,
+                            total: activeRouting.routeTotal,
+                            complete: activeRouting.complete,
+                            hasConflict: activeRouting.conflicts.length > 0,
+                            drawerOpen: routeDrawerOpen,
+                            onOpenDrawer: () => setRouteDrawerOpen((o) => !o),
+                          }
+                        : undefined
+                    }
+                    redisKey={
+                      conn.dialect === 'redis'
+                        ? extractRedisCommandKey(cursor.statement?.text ?? splitStatements(editorDoc.sql, 'redis')[0]?.text ?? '')
+                        : undefined
+                    }
+                    canCollapseEditor={canCollapseRedisEditor}
+                    onCollapseEditor={() => patchDoc(doc.id, (d) => ({ ...d, editorCollapsed: true, redisCmdBarOpen: false }))}
+                    onLimit={(n) => patchDoc(doc.id, (d) => ({ ...d, limit: n }))}
+                    onTxMode={(m) => patchDoc(doc.id, (d) => ({ ...d, txMode: m }))}
+                    onCommitTx={() => void handleCommitTx()}
+                    onRollbackTx={() => void handleRollbackTx()}
+                    onRunCurrent={() => runQuery('current')}
+                    onRunAll={() => runQuery('all')}
+                    onStop={stop}
+                    onExplain={() => void explain('estimate')}
+                    onFormat={format}
+                    onSave={() => void saveDoc()}
+                    onSaveAs={() => saveDocAs()}
+                    onSaveAsSnippet={() => openSaveAsSnippet()}
+                    onOpenFile={() => void openLocalSqlFile()}
+                    onSaveLocalFile={() => void saveLocalSqlFile(doc.id, true)}
+                    onToggleResults={() => patchDoc(doc.id, (d) => ({ ...d, resultsHidden: !docResultsHidden }))}
+                  />
+                ) : undefined
+              }
+              onSelect={setActiveId}
+              onClose={closeDoc}
+              onNew={newQuery}
+              onRename={renameQueryTab}
+              onSaveTab={(id) => void saveDoc(id)}
+              onSaveTabAs={(id) => saveDocAs(id)}
+              onSaveTabAsSnippet={(id) => openSaveAsSnippet(id)}
+              onSaveTabLocalFile={(id) => void saveLocalSqlFile(id, true)}
+              onCloseOthers={closeOtherDocs}
+              onCloseClean={closeCleanDocs}
+            />
+          ) : (
+            <ModeSubNav
+              mode={workspaceMode}
+              activeDocKind={doc.kind}
+              dialect={conn.dialect}
+              hasMongoWatch={Boolean(mongoWatchDoc)}
+              monitorDisabledReason={capabilitiesByConn[doc.connId]?.features['monitor.sessions']?.reason}
+              onRules={() => openSingleton('rules')}
+              onInspector={() => openInspector()}
+              onDesigner={() =>
+                conn.dialect === 'redis'
+                  ? setCreateRedisKeyTarget({ connId: doc.connId, db: doc.db || 'db0' })
+                  : openDesigner()
+              }
+              onSchemaDiff={() => openSchemaDiff()}
+              onTransfer={() => openTransfer()}
+              onMonitor={() => openSingleton('monitor')}
+              onCapacity={() => openSingleton('capacity')}
+              onOverview={() => openOverview()}
+              onMongoWatch={mongoWatchDoc ? () => setActiveId(mongoWatchDoc.id) : undefined}
+              onAudit={() => openAudit()}
+              onInternals={() => openSingleton('internals')}
+              onBackToQuery={() => handleSelectWorkspaceMode('query')}
+            />
+          )}
 
           <ErrorBoundary variant="panel" resetKey={doc.id} onCloseTab={() => closeDoc(doc.id)}>
             <div className="workspace" ref={workspaceRef} style={{ display: isQuery ? undefined : 'none' }}>
@@ -3893,43 +4066,7 @@ export default function App() {
               const redisDrawerNode = isRedisCollapsed && isSingleRedisKeyView ? makeRedisCmdBar('drawer') : undefined;
               return (
                 <>
-                  {isRedisCollapsed ? (
-                    !hideTopRedisCommandBar ? makeRedisCmdBar('toolbar') : null
-                  ) : (
-            <QueryToolbar
-              running={run.running}
-              hasSelection={cursor.selectedChars > 0}
-              isDirty={isQuery && doc.sql !== doc.savedSql}
-              limit={docLimit}
-              txMode={docTxMode}
-              txStatus={run.txStatus}
-              resultsHidden={docResultsHidden}
-              isMongo={conn.dialect === 'mongodb'}
-              isRedis={conn.dialect === 'redis'}
-              redisKey={
-                conn.dialect === 'redis'
-                  ? extractRedisCommandKey(cursor.statement?.text ?? splitStatements(editorDoc.sql, 'redis')[0]?.text ?? '')
-                  : undefined
-              }
-              canCollapseEditor={canCollapseRedisEditor}
-              onCollapseEditor={() => patchDoc(doc.id, (d) => ({ ...d, editorCollapsed: true, redisCmdBarOpen: false }))}
-              onLimit={(n) => patchDoc(doc.id, (d) => ({ ...d, limit: n }))}
-              onTxMode={(m) => patchDoc(doc.id, (d) => ({ ...d, txMode: m }))}
-              onCommitTx={() => void handleCommitTx()}
-              onRollbackTx={() => void handleRollbackTx()}
-              onRunCurrent={() => runQuery('current')}
-              onRunAll={() => runQuery('all')}
-              onStop={stop}
-              onExplain={() => void explain('estimate')}
-              onFormat={format}
-              onSave={() => void saveDoc()}
-              onSaveAs={() => saveDocAs()}
-              onSaveAsSnippet={() => openSaveAsSnippet()}
-              onOpenFile={() => void openLocalSqlFile()}
-              onSaveLocalFile={() => void saveLocalSqlFile(doc.id, true)}
-              onToggleResults={() => patchDoc(doc.id, (d) => ({ ...d, resultsHidden: !docResultsHidden }))}
-            />
-                  )}
+                  {isRedisCollapsed && !hideTopRedisCommandBar ? makeRedisCmdBar('toolbar') : null}
             {conn.dialect === 'mongodb' && (() => {
               const mui = getMongoUi(doc, conn);
               return (
@@ -4008,35 +4145,6 @@ export default function App() {
                 </>
               );
             })()}
-            {conn.dialect !== 'mongodb' && conn.dialect !== 'redis' && (
-              <RoutingBar
-                statement={routingStatement}
-                groups={editorGroups}
-                connId={editorDoc.connId}
-                db={editorDoc.db}
-                demoMode={demoMode}
-                onApplyChanges={(changes) => editorRef.current?.applyChanges(changes)}
-                onUnionAll={async (g, tables, stmt) => {
-                  if (!demoMode) {
-                    try {
-                      const hint = parseShardHint(stmt.text);
-                      const expanded = await expandUnionAllBackend({
-                        connId: editorDoc.connId,
-                        schema: editorDoc.db,
-                        logicalTable: g.key,
-                        sql: stmt.text,
-                        params: hint?.params ?? {},
-                      });
-                      openDoc({ title: `UNION ALL · ${g.key.replace(/^@/, '')}`, sql: expanded });
-                      return;
-                    } catch {
-                      // Fallback to local rewrite
-                    }
-                  }
-                  openDoc({ title: `UNION ALL · ${g.key.replace(/^@/, '')}`, sql: unionAllSQL(stmt.text, g.key, tables) });
-                }}
-              />
-            )}
             <div
               className={`editor-host ${docResultsHidden ? 'fill' : ''}`}
               style={
@@ -4450,6 +4558,38 @@ export default function App() {
             />
           )}
           </ErrorBoundary>
+          <BottomDockBar
+            activeTab={bottomDockTab}
+            onChangeTab={setBottomDockTab}
+            pendingSummaries={pendingSummaries}
+            resultSets={run.outcome?.resultSets ?? []}
+            jobs={jobs}
+            history={history}
+            demoMode={demoMode}
+            onLocateResultSet={(rsIndex) => {
+              if (!isQuery) handleSelectWorkspaceMode('query');
+              patchDoc(doc.id, (d) => ({ ...d, resultsHidden: false }));
+              patchRun(doc.id, (r) => ({ ...r, view: { kind: 'result', index: rsIndex } }));
+            }}
+            onDiscardResultChanges={(rsId) => {
+              patchRun(doc.id, (r) => ({
+                ...r,
+                pending: { ...r.pending, [rsId]: [] },
+                pendingDeletes: { ...(r.pendingDeletes ?? {}), [rsId]: [] },
+                pendingUndo: { ...(r.pendingUndo ?? {}), [rsId]: [] },
+              }));
+            }}
+            onRefreshJobs={() => void refreshJobs()}
+            onCancelLocalJob={(id) =>
+              setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, state: 'cancelled', finishedAt: Date.now() } : j)))
+            }
+            onInsertHistory={insertText}
+            onOpenHistory={openHistoryEntryInTab}
+            onClearHistory={() => {
+              setHistory([]);
+              if (!demoMode) void clearQueryHistoryBackend();
+            }}
+          />
         </main>
       </div>
       <StatusBar
@@ -4465,21 +4605,10 @@ export default function App() {
         demoMode={demoMode}
         runningJobs={jobs.filter((j) => j.state === 'running' || j.state === 'queued').length}
         totalJobs={jobs.length}
-        jobsOpen={jobsOpen}
-        onToggleJobs={() => setJobsOpen((v) => !v)}
+        jobsOpen={bottomDockTab === 'jobs'}
+        onToggleJobs={() => setBottomDockTab((cur) => (cur === 'jobs' ? null : 'jobs'))}
         onOpenOverview={() => openOverview()}
       />
-      {jobsOpen && (
-        <JobCenter
-          jobs={jobs}
-          demoMode={demoMode}
-          onRefresh={() => void refreshJobs()}
-          onCancelLocal={(id) =>
-            setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, state: 'cancelled', finishedAt: Date.now() } : j)))
-          }
-          onClose={() => setJobsOpen(false)}
-        />
-      )}
 
       {quick !== null && (
         <QuickOpen
@@ -4798,6 +4927,56 @@ export default function App() {
           onDismiss={(fp) => dismissDriftFor(diffTarget.connId, diffTarget.db, fp)}
           onCopy={(text, what) => copyText(text).then(() => notify(what))}
           onClose={() => setDiffTarget(null)}
+        />
+      )}
+      {routeDrawerOpen && activeRouting && (
+        <ShardRouteDrawer
+          routing={activeRouting}
+          onCopyTables={(text) =>
+            void copyText(text).then(() =>
+              notify(t('query.routeCopiedTablesToast', { count: activeRouting.routeTables.length }))
+            )
+          }
+          onUnionAll={async (g, tables, stmt) => {
+            if (!demoMode) {
+              try {
+                const hint = parseShardHint(stmt.text);
+                const expanded = await expandUnionAllBackend({
+                  connId: editorDoc.connId,
+                  schema: editorDoc.db,
+                  logicalTable: g.key,
+                  sql: stmt.text,
+                  params: hint?.params ?? {},
+                });
+                openDoc({ title: `UNION ALL · ${g.key.replace(/^@/, '')}`, sql: expanded });
+                return;
+              } catch {
+                // Fallback to local rewrite
+              }
+            }
+            openDoc({ title: `UNION ALL · ${g.key.replace(/^@/, '')}`, sql: unionAllSQL(stmt.text, g.key, tables) });
+          }}
+          onClose={() => setRouteDrawerOpen(false)}
+        />
+      )}
+      {prefsOpen && (
+        <PreferencesDrawer
+          theme={theme}
+          density={uiDensity}
+          uiZoom={uiZoom}
+          sidebarVisible={Boolean(side)}
+          onTheme={setTheme}
+          onDensity={setUiDensity}
+          onSetZoom={desktopRuntime ? (pct) => setUiZoom(pct, false) : undefined}
+          onToggleSidebar={(show) => setSide(show ? lastSideRef.current : null)}
+          onResetDefaults={() => {
+            setTheme('dark');
+            setUiDensity('compact');
+            setPreference('system');
+            if (desktopRuntime) setUiZoom(100, false);
+            setSide('explorer');
+          }}
+          onClose={() => setPrefsOpen(false)}
         />
       )}
       {toast && (

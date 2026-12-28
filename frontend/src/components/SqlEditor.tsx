@@ -9,7 +9,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from '@codemirror/autocomplete';
 import type { Dialect, SearchHit } from '../api/client';
 import { type ColumnInfo, type GroupInfo, physicalNames, resolveTable } from '../demo/catalog';
-import { getLocale, getT } from '../i18n/runtime.ts';
+import { getLocale, getT, useI18n } from '../i18n';
 import {
   type Statement,
   type TextChange,
@@ -156,7 +156,7 @@ function editorTheme(mode: 'dark' | 'light'): Extension {
       '.cm-current-stmt.cm-activeLine': { backgroundColor: 'var(--active-line)' },
       '.cm-logical-table': { textDecoration: 'underline dotted', textUnderlineOffset: '3px', color: 'var(--syn-logical)' },
       '.cm-shard-hint, .cm-shard-hint span': { color: 'var(--syn-hint) !important', fontStyle: 'normal !important' },
-      '.cm-matchingBracket': {
+      '&.cm-focused .cm-matchingBracket, .cm-matchingBracket': {
         backgroundColor: 'color-mix(in srgb, var(--accent-hi) 22%, transparent)',
         outline: '1px solid var(--accent-border)',
       },
@@ -171,11 +171,119 @@ function editorTheme(mode: 'dark' | 'light'): Extension {
         boxShadow: 'inset 0 0 0 1px var(--warn-solid)',
       },
       '.cm-foldPlaceholder': { backgroundColor: 'var(--raised)', border: '1px solid var(--border-strong)', color: 'var(--muted)' },
-      '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--text)' },
+      '.cm-panels': {
+        backgroundColor: 'var(--panel)',
+        color: 'var(--text)',
+        fontFamily: 'var(--sans)',
+        fontSize: '12.5px',
+      },
       '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
       '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--border)' },
-      '.cm-textfield': { backgroundColor: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: '4px' },
-      '.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--raised)', border: '1px solid var(--border-strong)', borderRadius: '4px' },
+      '.cm-panel.cm-search': {
+        padding: '6px 32px 6px 10px',
+        fontFamily: 'var(--sans)',
+        fontSize: '12.5px',
+        lineHeight: '20px',
+        '& input, & button, & label': {
+          margin: '3px 6px 3px 0',
+          verticalAlign: 'middle',
+        },
+        '& label': {
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '5px',
+          fontSize: '12px',
+          lineHeight: '26px',
+          color: 'var(--text-2)',
+          cursor: 'pointer',
+          userSelect: 'none',
+          whiteSpace: 'nowrap',
+        },
+        '& input[type=checkbox]': {
+          margin: '0',
+          width: '14px',
+          height: '14px',
+          accentColor: 'var(--accent)',
+          cursor: 'pointer',
+        },
+        '& [name=close]': {
+          position: 'absolute',
+          top: '6px',
+          right: '8px',
+          width: '24px',
+          height: '24px',
+          margin: '0',
+          padding: '0',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: '5px',
+          color: 'var(--muted)',
+          fontSize: '16px',
+          lineHeight: '1',
+          cursor: 'pointer',
+        },
+        '& [name=close]:hover': {
+          backgroundColor: 'var(--raised)',
+          color: 'var(--text)',
+        },
+      },
+      '.cm-dialog': {
+        padding: '6px 32px 6px 10px',
+        fontFamily: 'var(--sans)',
+        fontSize: '12.5px',
+        '& label': {
+          fontSize: '12px',
+          color: 'var(--text-2)',
+        },
+      },
+      '.cm-dialog-close': {
+        top: '6px',
+        right: '8px',
+        width: '24px',
+        height: '24px',
+        borderRadius: '5px',
+        color: 'var(--muted)',
+        fontSize: '16px',
+        cursor: 'pointer',
+      },
+      '.cm-textfield': {
+        height: '26px',
+        minWidth: '180px',
+        padding: '0 8px',
+        fontFamily: 'var(--mono)',
+        fontSize: '12.5px',
+        lineHeight: '24px',
+        color: 'var(--text)',
+        backgroundColor: 'var(--bg)',
+        border: '1px solid var(--border-strong)',
+        borderRadius: '6px',
+        outline: 'none',
+      },
+      '.cm-textfield:focus': {
+        borderColor: 'var(--accent-hi)',
+      },
+      '.cm-button': {
+        height: '26px',
+        padding: '0 10px',
+        fontFamily: 'var(--sans)',
+        fontSize: '12px',
+        lineHeight: '24px',
+        color: 'var(--text)',
+        backgroundImage: 'none',
+        backgroundColor: 'var(--raised)',
+        border: '1px solid var(--border-strong)',
+        borderRadius: '6px',
+        cursor: 'pointer',
+      },
+      '.cm-button:hover': {
+        borderColor: 'var(--muted)',
+      },
+      '.cm-button:active': {
+        backgroundImage: 'none',
+        backgroundColor: 'var(--selected)',
+        borderColor: 'var(--accent-border)',
+      },
       '.cm-tooltip': {
         backgroundColor: 'var(--raised)',
         border: '1px solid var(--border-strong)',
@@ -184,12 +292,62 @@ function editorTheme(mode: 'dark' | 'light'): Extension {
         color: 'var(--text)',
         overflow: 'hidden',
       },
-      '.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--mono)', fontSize: '12.5px', maxHeight: '18em', minWidth: '320px' },
-      '.cm-tooltip-autocomplete > ul > li': { padding: '3px 10px', lineHeight: '20px' },
-      '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--selected-strong)', color: 'var(--text)' },
-      '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent-text-2)', fontWeight: '700' },
-      '.cm-completionDetail': { color: 'var(--muted)', fontStyle: 'normal', marginLeft: '12px', float: 'right' },
-      '.cm-completionInfo': { padding: '6px 10px', fontSize: '12px', fontFamily: 'var(--sans)', color: 'var(--text-2)' },
+      '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+        fontFamily: 'var(--mono)',
+        fontSize: '12.5px',
+        maxHeight: '18em',
+        minWidth: '320px',
+      },
+      '.cm-tooltip.cm-tooltip-autocomplete > ul > li': {
+        display: 'flex',
+        alignItems: 'center',
+        padding: '3px 10px',
+        lineHeight: '20px',
+      },
+      '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+        backgroundColor: 'var(--selected-strong)',
+        color: 'var(--text)',
+      },
+      '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail': {
+        color: 'var(--text-2)',
+      },
+      '.cm-completionIcon': {
+        flex: 'none',
+        fontFamily: 'var(--sans)',
+        fontSize: '12px',
+        width: '14px',
+        paddingRight: '0',
+        marginRight: '6px',
+        opacity: '0.7',
+      },
+      '.cm-completionLabel': {
+        flex: '1 1 auto',
+        minWidth: '0',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        fontFamily: 'var(--mono)',
+        fontSize: '12.5px',
+      },
+      '.cm-completionMatchedText': {
+        textDecoration: 'none',
+        color: 'var(--accent-text-2)',
+        fontWeight: '700',
+      },
+      '.cm-completionDetail': {
+        flex: '0 0 auto',
+        fontFamily: 'var(--sans)',
+        fontSize: '12px',
+        color: 'var(--muted)',
+        fontStyle: 'normal',
+        marginLeft: '16px',
+        float: 'none',
+      },
+      '.cm-tooltip.cm-completionInfo': {
+        padding: '6px 10px',
+        fontSize: '12px',
+        fontFamily: 'var(--sans)',
+        color: 'var(--text-2)',
+      },
     },
     { dark: mode === 'dark' }
   );
@@ -825,12 +983,32 @@ function languageFor(
   ];
 }
 
+function editorPhrases(): Extension {
+  const t = getT();
+  return EditorState.phrases.of({
+    Find: t('query.cmSearchFind'),
+    Replace: t('query.cmSearchReplace'),
+    next: t('query.cmSearchNext'),
+    previous: t('query.cmSearchPrevious'),
+    all: t('query.cmSearchAll'),
+    'match case': t('query.cmSearchMatchCase'),
+    regexp: t('query.cmSearchRegexp'),
+    'by word': t('query.cmSearchByWord'),
+    replace: t('query.cmSearchReplaceBtn'),
+    'replace all': t('query.cmSearchReplaceAllBtn'),
+    close: t('query.cmSearchClose'),
+    'Go to line': t('query.cmSearchGoToLine'),
+    go: t('query.cmSearchGo'),
+  });
+}
+
 // ---------- component ----------
 
 export const SqlEditor = forwardRef<SqlEditorHandle, SqlEditorProps>(function SqlEditor(
   { docId, initialDoc, dialect, theme, schemaName, groups, onSearchTables, onEnsureColumns, onChange, onCursor },
   ref
 ) {
+  const { locale } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, EditorState>());
@@ -844,6 +1022,7 @@ export const SqlEditor = forwardRef<SqlEditorHandle, SqlEditorProps>(function Sq
   const cb = useRef({ onChange, onCursor });
   const langComp = useRef(new Compartment());
   const themeComp = useRef(new Compartment());
+  const phrasesComp = useRef(new Compartment());
   const themeRef = useRef(theme);
   const preloadTimerRef = useRef<number | null>(null);
 
@@ -915,6 +1094,7 @@ export const SqlEditor = forwardRef<SqlEditorHandle, SqlEditorProps>(function Sq
         basicSetup,
         langComp.current.of(languageFor(d, dialectRef, schemaRef, groupsRef, searchRef, ensureColumnsRef)),
         themeComp.current.of(editorTheme(themeRef.current)),
+        phrasesComp.current.of(editorPhrases()),
         syntaxHighlighting(highlight),
         statementField,
         logicalMarks,
@@ -955,7 +1135,12 @@ export const SqlEditor = forwardRef<SqlEditorHandle, SqlEditorProps>(function Sq
     const saved = states.current.get(docId);
     view.setState(saved ?? createState(initialDoc, dialect));
     if (!saved) dialects.current.set(docId, dialect);
-    view.dispatch({ effects: themeComp.current.reconfigure(editorTheme(themeRef.current)) });
+    view.dispatch({
+      effects: [
+        themeComp.current.reconfigure(editorTheme(themeRef.current)),
+        phrasesComp.current.reconfigure(editorPhrases()),
+      ],
+    });
     report(view.state);
     preloadReferencedSchemas(view.state);
   }, [docId]);
@@ -976,6 +1161,10 @@ export const SqlEditor = forwardRef<SqlEditorHandle, SqlEditorProps>(function Sq
   useEffect(() => {
     viewRef.current?.dispatch({ effects: themeComp.current.reconfigure(editorTheme(theme)) });
   }, [theme]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: phrasesComp.current.reconfigure(editorPhrases()) });
+  }, [locale]);
 
   useImperativeHandle(
     ref,
